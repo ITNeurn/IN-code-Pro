@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>IN-code 启动动画预览</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body {
+    width: 100%; height: 100%;
+    background: #050607;
+    overflow: hidden;
+    font-family: "Microsoft YaHei", "Segoe UI", sans-serif;
+    user-select: none;
+    cursor: default;
+  }
+
+  /* ============ 全屏舞台（软件版：无窗口标注，充满整个视图） ============ */
+  .window {
+    position: fixed; inset: 0;
+    background: #050607;
+    overflow: hidden;
+  }
+
+  /* ============ 极光氛围（工程版：蓝紫调） ============ */
+  .aurora {
+    position: absolute; z-index: 0;
+    border-radius: 50%;
+    filter: blur(90px);
+    will-change: transform, opacity;
+  }
+  .a1 {
+    width: 720px; height: 420px;
+    left: -180px; bottom: -200px;
+    background: radial-gradient(ellipse, rgba(99,102,241,.22), transparent 70%);
+    animation: drift1 11s ease-in-out infinite alternate;
+  }
+  .a2 {
+    width: 620px; height: 380px;
+    right: -160px; bottom: -180px;
+    background: radial-gradient(ellipse, rgba(168,85,247,.12), transparent 70%);
+    animation: drift2 14s ease-in-out infinite alternate;
+  }
+  .a3 {
+    width: 560px; height: 340px;
+    left: 32%; top: -200px;
+    background: radial-gradient(ellipse, rgba(99,102,241,.10), transparent 70%);
+    animation: drift3 17s ease-in-out infinite alternate;
+  }
+  @keyframes drift1 { from { transform: translate(0,0) scale(1); } to { transform: translate(90px,-40px) scale(1.15); } }
+  @keyframes drift2 { from { transform: translate(0,0) scale(1.1); } to { transform: translate(-80px,-50px) scale(.95); } }
+  @keyframes drift3 { from { transform: translate(0,0); opacity: .7; } to { transform: translate(60px,40px); opacity: 1; } }
+
+  /* ============ 胶片噪点 ============ */
+  .grain {
+    position: absolute; inset: -100px; z-index: 2; pointer-events: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)' opacity='0.5'/%3E%3C/svg%3E");
+    opacity: .035;
+    animation: grainShift .45s steps(3) infinite;
+  }
+  @keyframes grainShift {
+    0% { transform: translate(0,0); }
+    33% { transform: translate(-30px,20px); }
+    66% { transform: translate(25px,-25px); }
+    100% { transform: translate(0,0); }
+  }
+
+  /* ============ 粒子画布 ============ */
+  #stage { position: absolute; inset: 0; z-index: 1; }
+
+  /* ============ 文字下层元素 ============ */
+  .center {
+    position: absolute; inset: 0; z-index: 3;
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: flex-end;
+    padding-bottom: 218px;
+    pointer-events: none;
+  }
+
+  /* 发丝光线（蓝紫） */
+  .hairline {
+    width: 0; height: 1px;
+    background: linear-gradient(90deg,
+      transparent, rgba(99,102,241,.9) 30%, rgba(168,85,247,.9) 70%, transparent);
+    box-shadow: 0 0 12px rgba(99,102,241,.6);
+    animation: lineGrow 1.1s cubic-bezier(.16,1,.3,1) 3.9s forwards;
+  }
+  @keyframes lineGrow { to { width: 380px; } }
+
+  .subtitle {
+    margin-top: 20px;
+    font-size: 14px; font-weight: 300;
+    letter-spacing: 12px; text-indent: 12px;
+    color: rgba(232,234,237,.42);
+    opacity: 0;
+    animation: subIn 1.2s cubic-bezier(.16,1,.3,1) 4.2s forwards;
+  }
+  .subtitle b { color: rgba(168,85,247,.85); font-weight: 400; }
+  @keyframes subIn {
+    from { opacity: 0; transform: translateY(10px); }
+    to   { opacity: 1; transform: none; }
+  }
+
+  /* ============ 底部状态区 ============ */
+  .foot {
+    position: absolute; left: 0; right: 0; bottom: 54px; z-index: 3;
+    display: flex; flex-direction: column; align-items: center; gap: 14px;
+  }
+  .status {
+    height: 16px;
+    font-family: Consolas, monospace;
+    font-size: 11px; letter-spacing: 2px;
+    color: rgba(232,234,237,.35);
+    opacity: 0;
+    animation: subIn .8s ease 4.4s forwards;
+  }
+  .status .dot { color: #6366f1; }
+  .track {
+    width: 220px; height: 1px;
+    background: rgba(255,255,255,.08);
+    border-radius: 1px;
+    overflow: hidden;
+    opacity: 0;
+    animation: subIn .8s ease 4.4s forwards;
+  }
+  .track i {
+    display: block; height: 100%; width: 40%;
+    background: linear-gradient(90deg, transparent, #6366f1, transparent);
+    animation: slide 1.6s cubic-bezier(.45,0,.55,1) infinite;
+  }
+  @keyframes slide {
+    from { transform: translateX(-100%); }
+    to   { transform: translateX(350%); }
+  }
+
+  /* 版本号 */
+  .ver {
+    position: absolute; right: 22px; bottom: 16px; z-index: 4;
+    font-family: Consolas, monospace;
+    font-size: 11px; color: rgba(232,234,237,.25);
+    letter-spacing: 1px;
+    opacity: 0; animation: subIn .8s ease 4.6s forwards;
+  }
+
+  /* 顶部微光呼吸条（蓝紫） */
+  .topline {
+    position: absolute; top: 0; left: 20%; right: 20%; height: 1px; z-index: 3;
+    background: linear-gradient(90deg, transparent, rgba(99,102,241,.4), transparent);
+    animation: topBreath 4s ease-in-out infinite;
+  }
+  @keyframes topBreath { 0%,100% { opacity: .3; } 50% { opacity: 1; } }
+</style>
+</head>
+<body>
+
+<div class="window" id="win">
+  <div class="aurora a1"></div>
+  <div class="aurora a2"></div>
+  <div class="aurora a3"></div>
+  <canvas id="stage"></canvas>
+  <div class="grain"></div>
+  <div class="topline"></div>
+
+  <div class="center">
+    <div class="hairline"></div>
+    <div class="subtitle">为<b>工程</b>而生</div>
+  </div>
+
+  <div class="foot">
+    <div class="status" id="status"><span class="dot">●</span>&nbsp; 正在初始化</div>
+    <div class="track"><i></i></div>
+  </div>
+
+  <div class="ver">v3.0.0</div>
+</div>
+
+<script>
+/* ============================================================
+   两幕粒子剧：
+   第一幕  粒子从四边汇聚成居中的「IN」
+   第二幕  IN 整体左移，「-code」粒子从右侧流入，拼成 IN-code
+   ============================================================ */
+const win = document.getElementById('win');
+const cv = document.getElementById('stage');
+const cx = cv.getContext('2d');
+
+/* 尺寸在 WebEngine 里可能一开始为 0（视图未显示时视口为 0×0），
+   因此先探测有效尺寸再构建场景，避免画布初始化成 0×0 什么都不画 */
+let W = 0, H = 0, CY = 0;
+let FONT = '700 150px Consolas, monospace';
+const GAP = 2;                 // 采样间隔（小=粒子更密）
+
+let targetsIN = [], targetsCode = [], DX = 0, SPLIT_X = 0;
+let inParticles = [], codeParticles = [], dust = [];
+let act1Done = false, act1At = 0, act2 = false, t0 = 0, running = false;
+
+/* ---- 离屏采样工具 ---- */
+function sample(drawFn) {
+  const off = document.createElement('canvas');
+  off.width = W; off.height = H;
+  const oc = off.getContext('2d');
+  oc.font = FONT; oc.textAlign = 'center'; oc.textBaseline = 'middle';
+  oc.fillStyle = '#fff';
+  drawFn(oc);
+  const data = oc.getImageData(0, 0, W, H).data;
+  const pts = [];
+  for (let y = 0; y < H; y += GAP)
+    for (let x = 0; x < W; x += GAP)
+      if (data[(y * W + x) * 4 + 3] > 90) pts.push([x, y]);
+  return pts;
+}
+
+/* ---- 颜色：沿最终 x 坐标 白 → 靛蓝 → 紫（工程版蓝紫渐变） ---- */
+const INDIGO = [99,102,241], PURPLE = [168,85,247], WHITE = [232,234,237];
+let minX = 0, maxX = 1;
+function pickColor(fx) {
+  const t = Math.min(1, Math.max(0, (fx - minX) / (maxX - minX)));
+  const a = t < .4 ? WHITE : (t < .75 ? INDIGO : PURPLE);
+  const b = t < .4 ? INDIGO : PURPLE;
+  const k = t < .4 ? t / .4 : (t - .4) / .6;
+  return `rgba(${a[0]+(b[0]-a[0])*k|0},${a[1]+(b[1]-a[1])*k|0},${a[2]+(b[2]-a[2])*k|0},`;
+}
+
+/* ---- 粒子 ---- */
+class P {
+  constructor(tx, ty, fromSide) {
+    if (fromSide === 'right') {                 // code 粒子：右侧场外待命
+      this.x = W + 30 + Math.random() * 220;
+      this.y = CY + (Math.random() - .5) * 320;
+    } else {                                     // IN 粒子：四边入场
+      const side = Math.random() * 4 | 0;
+      if (side === 0)      { this.x = Math.random() * W; this.y = -20; }
+      else if (side === 1) { this.x = W + 20; this.y = Math.random() * H; }
+      else if (side === 2) { this.x = Math.random() * W; this.y = H + 20; }
+      else                 { this.x = -20; this.y = Math.random() * H; }
+    }
+    this.tx = tx; this.ty = ty;
+    this.finalX = tx;                            // 用于配色
+    this.delay = Math.random() * 800;
+    this.hold = 0;                               // 第二幕附加延迟
+    this.ease = .026 + Math.random() * .02;
+    this.phase = Math.random() * Math.PI * 2;
+    this.amp = .35 + Math.random() * .8;
+    this.size = .55 + Math.random() * 1.05;
+    this.alpha = .35 + Math.random() * .55;
+    this.color = pickColor(this.finalX);
+    this.active = false;
+    this.t = 0;
+  }
+  retarget(tx, ty, hold) {                       // 第二幕：IN 粒子重定向
+    this.tx = tx; this.ty = ty;
+    this.finalX = tx;
+    this.hold = hold;
+    this.color = pickColor(tx);
+  }
+  step(now) {
+    if (now < this.delay + this.hold) return false;
+    this.x += (this.tx - this.x) * this.ease * 3.2;
+    this.y += (this.ty - this.y) * this.ease * 3.2;
+    this.t += this.ease;
+    return this.t > .9 &&
+      Math.abs(this.tx - this.x) < 2 && Math.abs(this.ty - this.y) < 2;
+  }
+  draw(now) {
+    const bx = Math.sin(now / 900 + this.phase) * this.amp;
+    const by = Math.cos(now / 1100 + this.phase) * this.amp;
+    cx.fillStyle = this.color + this.alpha + ')';
+    cx.fillRect(this.x + bx, this.y + by, this.size, this.size);
+  }
+}
+
+/* ---- 构建场景：拿到有效视口尺寸后采样文字、生成粒子 ---- */
+function build() {
+  W = cv.width = win.clientWidth || window.innerWidth;
+  H = cv.height = win.clientHeight || window.innerHeight;
+  if (W < 200 || H < 200) return false;          // 视口尚未就绪，稍后重试
+  CY = H / 2 - 60;                               // 文字行中心（窗口中心偏上）
+
+  // 字号随窗口宽度缩放：1180 宽时 150px，小屏窗口按比例缩小
+  FONT = `700 ${Math.round(Math.min(W * 0.127, H * 0.21))}px Consolas, monospace`;
+
+  /* 第一幕目标：居中的 IN */
+  targetsIN = sample(oc => oc.fillText('IN', W / 2, CY));
+
+  /* 最终布局：整行 IN-code 居中，求 IN 的左移量与分界 x */
+  const m = (() => {
+    const off = document.createElement('canvas');
+    const oc = off.getContext('2d');
+    oc.font = FONT;
+    return { total: oc.measureText('IN-code').width, in: oc.measureText('IN').width };
+  })();
+  DX = (m.in - m.total) / 2;                     // IN 需要左移的距离（负值）
+  SPLIT_X = W / 2 - m.total / 2 + m.in;          // IN 与 -code 的分界 x
+  minX = W / 2 - m.total / 2; maxX = W / 2 + m.total / 2;
+
+  const allFinal = sample(oc => oc.fillText('IN-code', W / 2, CY));
+  targetsCode = allFinal.filter(([x]) => x >= SPLIT_X);
+
+  /* IN 粒子与目标点一一对应（左移量一致） */
+  inParticles = targetsIN.map(([x, y]) => new P(x, y));
+  codeParticles = targetsCode.map(([x, y]) => new P(x, y, 'right'));
+  codeParticles.forEach(p => { p.delay = Infinity; });   // 第二幕才激活
+
+  /* 环境微尘 */
+  dust = Array.from({ length: 70 }, () => ({
+    x: Math.random() * W, y: Math.random() * H,
+    r: .5 + Math.random() * 1.3,
+    vx: (Math.random() - .5) * .12, vy: (Math.random() - .5) * .1,
+    a: .04 + Math.random() * .1, ph: Math.random() * 6.28
+  }));
+  return true;
+}
+
+/* ---- 幕间调度 ---- */
+function startAct2(now) {
+  act2 = true;
+  /* IN 粒子左移，各带随机延迟形成错落波动 */
+  inParticles.forEach((p, i) => {
+    const [ox, oy] = targetsIN[i];
+    p.retarget(ox + DX, oy, Math.random() * 260);
+  });
+  /* code 粒子流入 */
+  codeParticles.forEach(p => {
+    p.delay = now + 180 + Math.random() * 700;
+    p.t = 0;
+  });
+}
+
+function frame() {
+  const now = performance.now() - t0;
+  cx.clearRect(0, 0, W, H);
+
+  for (const d of dust) {
+    d.x += d.vx; d.y += d.vy;
+    if (d.x < 0) d.x = W; if (d.x > W) d.x = 0;
+    if (d.y < 0) d.y = H; if (d.y > H) d.y = 0;
+    const tw = .5 + .5 * Math.sin(now / 1300 + d.ph);
+    cx.fillStyle = `rgba(168,85,247,${d.a * tw})`;
+    cx.beginPath(); cx.arc(d.x, d.y, d.r, 0, 6.29); cx.fill();
+  }
+
+  let done = 0;
+  for (const p of inParticles) {
+    if (p.step(now)) done++;
+    if (now >= p.delay + p.hold) p.draw(now);
+  }
+  if (!act1Done && done > inParticles.length * .88) {
+    act1Done = true; act1At = now;
+  }
+  /* IN 成形后停留 550ms，进入第二幕 */
+  if (act1Done && !act2 && now - act1At > 550) startAct2(now);
+
+  if (act2) {
+    for (const p of codeParticles) {
+      p.step(now);
+      if (now >= p.delay) p.draw(now);
+    }
+  }
+  requestAnimationFrame(frame);
+}
+
+function boot() {
+  if (!build()) { setTimeout(boot, 80); return; }   // 等视口就绪
+  t0 = performance.now();
+  running = true;
+  frame();
+}
+boot();
+
+/* ============ 底部状态文案轮换 ============ */
+const statusEl = document.getElementById('status');
+const LINES = ['正在加载工程环境', '正在初始化工具链', '即将就绪'];
+let li = 0;
+setTimeout(() => {
+  setInterval(() => {
+    li = (li + 1) % LINES.length;
+    statusEl.innerHTML = `<span class="dot">●</span>&nbsp; ${LINES[li]}`;
+  }, 1500);
+}, 4500);
+</script>
+</body>
+</html>

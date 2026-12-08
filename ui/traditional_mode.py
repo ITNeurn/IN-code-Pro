@@ -1,0 +1,161 @@
+# -*- coding: utf-8 -*-
+"""
+传统模式默认界面（工程版）
+================
+布局（从左到右）：
+  - 左侧：文件树侧栏（220px）
+  - 中间：多标签编辑器（主区域）
+  - 右侧：AI 聊天栏（400px 可折叠）
+"""
+from PyQt6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout,
+                             QLabel, QPushButton, QComboBox,
+                             QFrame, QSizePolicy, QSplitter)
+from PyQt6.QtCore import pyqtSignal, Qt
+
+from .widgets.light_panel import LightPanel
+from .widgets.ai_chat_panel import AIChatPanel
+from .widgets.file_tree import FileTreePanel
+from .widgets.tabbed_editor import TabbedEditor
+
+
+class TraditionalModePage(QWidget):
+    """传统模式页面：文件树 + 多标签编辑器 + 右侧 AI 聊天栏。"""
+
+    ask_ai = pyqtSignal(str, str)
+    edit_api = pyqtSignal()
+    model_changed = pyqtSignal(str)
+    insert_to_editor = pyqtSignal(str)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setObjectName("pageRoot")
+        root = QHBoxLayout(self)
+        root.setContentsMargins(8, 4, 8, 8)
+        root.setSpacing(8)
+
+        splitter = QSplitter(Qt.Orientation.Horizontal)
+
+        # ---------------- 左侧：文件树 ----------------
+        self._tree_panel = LightPanel()
+        self._tree_panel.setMinimumWidth(150)
+        self._tree_panel.setMaximumWidth(500)
+        tree_lay = QVBoxLayout(self._tree_panel)
+        tree_lay.setContentsMargins(4, 4, 4, 4)
+        tree_lay.setSpacing(0)
+        self.file_tree = FileTreePanel()
+        self.file_tree.file_opened.connect(self._open_file)
+        tree_lay.addWidget(self.file_tree)
+        splitter.addWidget(self._tree_panel)
+
+        # ---------------- 中间：多标签编辑器 ----------------
+        editor_frame = LightPanel()
+        ef = QVBoxLayout(editor_frame)
+        ef.setContentsMargins(8, 8, 8, 8)
+        ef.setSpacing(6)
+
+        title = QLabel("代码编辑器")
+        title.setStyleSheet("font-weight: bold; color: #6366f1;")
+        ef.addWidget(title)
+
+        self.tabs = TabbedEditor()
+        ef.addWidget(self.tabs, 1)
+        splitter.addWidget(editor_frame)
+
+        # ---------------- 右侧：AI 聊天栏 ----------------
+        self._ai_panel = LightPanel()
+        self._ai_panel.setMinimumWidth(300)
+        self._ai_panel.setMaximumWidth(600)
+        panel = self._ai_panel
+        pl = QVBoxLayout(panel)
+        pl.setContentsMargins(4, 4, 4, 4)
+        pl.setSpacing(6)
+
+        self.chat_panel = AIChatPanel()
+        self.chat_panel.ask_ai.connect(self.ask_ai.emit)
+        self.chat_panel.insert_requested.connect(self.insert_to_editor.emit)
+        self.chat_panel.set_context_provider(self._get_context)
+        self.chat_panel.collapsed_changed.connect(self._on_ai_collapsed)
+        pl.addWidget(self.chat_panel, 1)
+
+        model_row = QHBoxLayout()
+        model_row.addWidget(QLabel("模型"))
+        self.model_combo = QComboBox()
+        self.model_combo.setEditable(True)
+        self.model_combo.setSizePolicy(QSizePolicy.Policy.Expanding,
+                                       QSizePolicy.Policy.Fixed)
+        model_row.addWidget(self.model_combo, 1)
+        btn_api = QPushButton("接口…")
+        btn_api.setFlat(True)
+        btn_api.clicked.connect(self.edit_api.emit)
+        model_row.addWidget(btn_api)
+        pl.addLayout(model_row)
+
+        splitter.addWidget(panel)
+
+        # 初始比例
+        splitter.setSizes([220, 580, 400])
+        root.addWidget(splitter)
+
+        self._editor_panel = editor_frame
+
+        self.model_combo.currentTextChanged.connect(self.model_changed.emit)
+
+    # ---------------------------------------------------------------- 文件树
+    def _open_file(self, path: str):
+        self.tabs.open_file(path)
+
+    def set_project_root(self, path: str):
+        self.file_tree.set_root(path)
+
+    # ---------------------------------------------------------------- AI 栏
+    def _on_ai_collapsed(self, collapsed: bool):
+        """折叠时收窄、展开时恢复。"""
+        if collapsed:
+            self._ai_panel.setMinimumWidth(50)
+            self._ai_panel.setMaximumWidth(60)
+        else:
+            self._ai_panel.setMinimumWidth(300)
+            self._ai_panel.setMaximumWidth(600)
+
+    def _get_context(self):
+        code = self.tabs.current_code()
+        # 简化：没有选区操作条了，返回整段代码
+        return "", code
+
+    # ---------------------------------------------------------------- 数据接口
+    def add_ai_message(self, text: str):
+        self.chat_panel.add_ai_message(text)
+
+    def set_models(self, models: list[str], current: str):
+        self.model_combo.blockSignals(True)
+        self.model_combo.clear()
+        self.model_combo.addItems(models)
+        self.model_combo.setCurrentText(current)
+        self.model_combo.blockSignals(False)
+
+    def set_code(self, code: str):
+        """兼容旧接口：把代码塞到当前标签。"""
+        w = self.tabs.tabs.currentWidget()
+        if hasattr(w, "setPlainText"):
+            w.setPlainText(code)
+
+    def code(self) -> str:
+        return self.tabs.current_code()
+
+    def insert_code(self, snippet: str):
+        w = self.tabs.tabs.currentWidget()
+        if hasattr(w, "textCursor"):
+            cur = w.textCursor()
+            cur.insertText("\n" + snippet + "\n")
+            w.setTextCursor(cur)
+            w.setFocus()
+
+    def set_language(self, language: str):
+        w = self.tabs.tabs.currentWidget()
+        if hasattr(w, "set_language"):
+            w.set_language(language)
+
+    def highlight_line(self, line: int):
+        w = self.tabs.tabs.currentWidget()
+        if hasattr(w, "highlight_exec_line"):
+            w.highlight_exec_line(line)

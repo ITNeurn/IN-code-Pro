@@ -1,0 +1,11 @@
+# -*- coding: utf-8 -*-
+from .storage_page import StoragePage
+from .theme_page import ThemePage
+from .api_page import ApiPage
+from .local_model_page import LocalModelPage
+from .cloud_api_page import CloudApiPage
+from .version_page import VersionPage
+from .super_mode_page import SuperModePage
+
+__all__ = ["StoragePage", "ThemePage", "ApiPage", "LocalModelPage",
+           "CloudApiPage", "VersionPage", "SuperModePage"]
