@@ -6,3 +6,4 @@ dist/
 *.spec
 assets/app_preview.png
 IN-code-Pro-*.zip
+installer/
