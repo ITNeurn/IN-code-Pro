@@ -31,6 +31,7 @@ from .widgets.terminal import TerminalPanel
 from .widgets.styles import GLOBAL_QSS, GLOW_QSS
 from .widgets.light_stage import LightStage
 from .widgets.particle_transition import ParticleTransition
+from .widgets.git_panel import GitPanel
 from .dialogs.status_dialogs import (CompileDialog, LibraryInstallDialog,
                                      UnderstandFailureDialog)
 
@@ -147,7 +148,23 @@ class MainWindow(QMainWindow):
 
         self.setCentralWidget(self.stage)
 
-        # ---------------- 页面信号
+        # ---------------- 状态栏 ----------------
+        self.status_label = QLabel("就绪")
+        self.statusBar().addPermanentWidget(self.status_label)
+
+        # ---------------- Git 面板（右侧 dock，默认隐藏） ----------------
+        self.git_panel = GitPanel()
+        self.git_dock = self.addDockWidget(
+            Qt.DockWidgetArea.RightDockWidgetArea,
+            self.git_panel,
+            "Git",
+        )
+        self.git_dock.setVisible(False)
+        self.git_panel.status_changed.connect(
+            lambda s: self.status_label.setText(s)
+        )
+
+        # ---------------- 页面信号 ----------------
         self.trad_page.ask_ai.connect(self._on_ask_ai)
         self.trad_page.edit_api.connect(self._open_model_dialog)
         self.trad_page.model_changed.connect(
@@ -211,8 +228,7 @@ class MainWindow(QMainWindow):
         bar.addWidget(self.btn_export)
 
         bar.addWidget(self._nav_btn("模型管理", self._open_model_dialog))
-        bar.addWidget(self._nav_btn(
-            "Github", lambda: webbrowser.open(self.settings.get("github_url"))))
+        bar.addWidget(self._nav_btn("Git", self._toggle_git_panel, checkable=True))
 
         bar.addStretch(1)
 
@@ -223,6 +239,24 @@ class MainWindow(QMainWindow):
 
         bar.addWidget(self._nav_btn("设置", self._open_settings))
         return bar
+
+    # ================================================================ Git 面板
+    def _toggle_git_panel(self, checked):
+        """切换 Git dock 显示"""
+        self.git_dock.setVisible(checked)
+        if checked:
+            # 尝试从当前编辑器文件推断项目根
+            page = self.stack.currentWidget()
+            if hasattr(page, "current_file") and page.current_file:
+                root = Path(page.current_file).parent
+                # 向上找 .git
+                while root != root.parent:
+                    if (root / ".git").exists():
+                        self.git_panel.set_root(root)
+                        break
+                    root = root.parent
+            else:
+                self.git_panel.set_root(None)
 
     # ================================================================ 模式切换
     def _toggle_mode(self):
