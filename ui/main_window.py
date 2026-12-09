@@ -567,7 +567,7 @@ class MainWindow(QMainWindow):
     # ================================================================ 运行（编译流程）
     def _run(self):
         """
-        AI 模式：弹出编译页面（"开始理解并编写、编译"）→ AI 翻译 → 写入分区2 → 运行。
+        AI 模式：已有代码且描述未变 → 直接运行；否则 → AI 翻译 → 写入 → 运行。
         传统模式：直接编译/运行编辑器中的代码。
         """
         if self.stack.currentWidget() is self.ai_page:
@@ -575,7 +575,15 @@ class MainWindow(QMainWindow):
             if not desc:
                 QMessageBox.information(self, "提示", "请先在分区1书写自然语言流程描述")
                 return
-            # 编译状态页面
+            # 已有生成代码且描述没变 → 直接运行，不重新生成
+            existing_code = self.ai_page.code()
+            if existing_code.strip() and desc == getattr(self, "_last_gen_desc", None):
+                self.terminal_dock.show()
+                self.terminal.append_line("—— 使用已生成的代码运行 ——")
+                self._start_run(existing_code)
+                return
+            # 首次生成或描述已修改 → 重新调 AI
+            self._last_gen_desc = desc
             self._compile_dlg = CompileDialog(self)
             self._compile_dlg.set_stage("开始理解并编写、编译（AI解析中…）")
             self._compile_dlg.show()
@@ -683,8 +691,7 @@ class MainWindow(QMainWindow):
         # 运行后自动弹出终端显示输出（两种模式都弹出）
         self.terminal_dock.show()
         self.terminal.append_line("—— 开始运行 ——")
-        self._last_run_code = code          # 供运行结束后 AI 诊断用
-        self._diag_round = 0                # 本次运行的自动诊断轮数（防死循环）
+        self._last_run_code = code          # 供诊断参考
         self._run_worker = RunWorker(code, self._current_lang(), self, src_dir=h5_dir)
         self._run_worker.output.connect(self.terminal.append)
         self._run_worker.line_changed.connect(self._on_line_changed)
@@ -693,16 +700,13 @@ class MainWindow(QMainWindow):
         self._run_worker.start()
 
     def _on_run_done(self, exit_code: int):
-        """运行结束：打印退出码，非 0 时自动请 AI 诊断报错（两种模式都生效）。"""
+        """运行结束：打印退出码。失败时只提示，不自动重新生成。"""
         self.terminal.append_line(f"—— 运行结束（退出码 {exit_code}）——")
         if exit_code == 0:
             return
-        # 失败自动诊断：最多 2 轮，避免死循环
-        if self._diag_round >= 2:
-            self.terminal.append_line("[诊断] 已自动尝试修复 2 轮仍失败，请人工查看终端输出。")
-            return
-        self._diag_round += 1
-        self._diagnose_run_error()
+        # 失败只提示，不自动调 AI 重新生成（用户可手动在 AI 栏提问）
+        self.terminal.append_line(
+            f"[运行失败] 退出码 {exit_code}。如需 AI 修复，请在右侧 AI 栏描述问题。")
 
     def _diagnose_run_error(self):
         """把代码 + 终端输出交给 AI，请它判断是缺库（装库后重跑）还是代码错误（修代码后重跑）。

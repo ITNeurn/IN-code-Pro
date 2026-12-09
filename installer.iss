@@ -10,7 +10,6 @@
 AppName={#APP_NAME}
 AppVersion={#APP_VERSION}
 AppPublisher=ITNeurn
-AppURL=https://github.com/ITNeurn/IN-code-Pro
 DefaultDirName={autopf}\IN-code-Pro
 DefaultGroupName={#APP_NAME}
 OutputDir={#OUT_DIR}

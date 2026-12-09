@@ -33,7 +33,7 @@ from PyQt6.QtCore import QThread, pyqtSignal
 
 from config.settings import APP_VERSION, APP_NAME, APP_DATA_DIR
 
-REPO = "ITNeurn/IN-code"
+REPO = "ITNeurn/IN-code-Pro"
 API_LATEST = f"https://api.github.com/repos/{REPO}/releases/latest"
 
 # DoH 服务（阿里 / 腾讯），用于绕过本地 DNS 污染
