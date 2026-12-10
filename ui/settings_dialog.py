@@ -9,12 +9,13 @@
 from PyQt6.QtCore import Qt, QRectF
 from PyQt6.QtGui import QPainter, QColor, QPainterPath
 from PyQt6.QtWidgets import (QDialog, QHBoxLayout, QVBoxLayout, QListWidget,
-                             QStackedWidget, QLabel, QWidget, QFrame)
+                             QStackedWidget, QLabel, QWidget, QFrame,
+                             QSlider)
 
-from .pages import (StoragePage, ThemePage, ApiPage, LocalModelPage,
+from .pages import (StoragePage, ThemePage, QualityPage, ApiPage, LocalModelPage,
                     CloudApiPage, VersionPage, SuperModePage)
 
-MENU = ["默认存储位置", "主题设置", "API接口管理", "本地模型管理",
+MENU = ["默认存储位置", "主题设置", "翻译质量", "API接口管理", "本地模型管理",
         "云端大模型API获取", "版本信息", "超能模式"]
 
 
@@ -53,6 +54,7 @@ class SettingsDialog(QDialog):
         self.pages = [
             StoragePage(settings),
             ThemePage(settings, on_change=on_theme_change),
+            QualityPage(settings),
             ApiPage(settings),
             LocalModelPage(settings),
             CloudApiPage(settings),

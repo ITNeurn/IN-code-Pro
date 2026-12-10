@@ -263,6 +263,9 @@ class MainWindow(QMainWindow):
         """AI 模式 <-> 传统模式：粒子消散旧页 → 切换 → 粒子拼接新页。"""
         if self._animating:
             return
+        # 防呆：页面未初始化时不切换
+        if not hasattr(self, 'ai_page') or not hasattr(self, 'trad_page'):
+            return
         going_to_trad = self.stack.currentWidget() is self.ai_page
         old_page, new_page = ((self.ai_page, self.trad_page) if going_to_trad
                               else (self.trad_page, self.ai_page))
