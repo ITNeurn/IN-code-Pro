@@ -67,12 +67,20 @@ def get_status(path: Path) -> tuple:
 
 
 def commit(path: Path, message: str) -> tuple:
+    """先 git add -A，再 commit。"""
+    rc, out, err = _git(["add", "-A"], path)
+    if rc != 0:
+        return False, err or out
     rc, out, err = _git(["commit", "-m", message], path)
     return rc == 0, out or err
 
 
 def push(path: Path) -> tuple:
-    rc, out, err = _git(["push", "origin", "HEAD"], path, timeout=120)
+    """推送当前分支到 origin 的同名分支。"""
+    branch = get_branch(path)
+    if not branch:
+        return False, "无法获取当前分支名"
+    rc, out, err = _git(["push", "-u", "origin", branch], path, timeout=120)
     return rc == 0, out or err
 
 
