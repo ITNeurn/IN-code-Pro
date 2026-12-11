@@ -339,7 +339,32 @@ class UpdaterWindow(QDialog):
         self.log_view.append(line)
 
 
+def is_admin() -> bool:
+    """检测当前进程是否有管理员权限。"""
+    try:
+        import ctypes
+        return ctypes.windll.shell32.IsUserAnAdmin() != 0
+    except Exception:
+        return False
+
+
+def relaunch_as_admin():
+    """用 ShellExecuteW 以管理员身份重新启动自己。"""
+    import ctypes
+    params = " ".join(f'"{a}"' for a in sys.argv[1:])
+    ret = ctypes.windll.shell32.ShellExecuteW(
+        None, "runas", sys.executable, params, None, 1)  # SW_SHOWNORMAL
+    if ret <= 32:
+        # 用户取消了 UAC 或提权失败
+        sys.exit(1)
+    sys.exit(0)
+
+
 def main():
+    # 安装在 Program Files 时需要管理员权限才能替换文件
+    if not is_admin():
+        relaunch_as_admin()
+
     parser = argparse.ArgumentParser()
     parser.add_argument("--url", required=True)
     parser.add_argument("--version", required=True)
