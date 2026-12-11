@@ -380,7 +380,7 @@ def apply_and_restart(staging: Path):
         'tasklist /FI "PID eq %PID%" | find "%PID%" >nul\r\n'
         "if not errorlevel 1 (timeout /t 1 /nobreak >nul & goto wait)\r\n"
         f'xcopy /E /Y /Q "{staging / "files"}\\*" "{install_dir}\\"\r\n'
-        f'start "" "{install_dir / (APP_NAME + ".exe")}"\r\n',
+        f'start "" "{Path(sys.executable).name}"\r\n',
         encoding="gbk")  # bat 用系统 ANSI 编码，避免中文路径乱码
     subprocess.Popen(["cmd", "/c", str(bat), str(os.getpid())],
                      creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP)
@@ -390,7 +390,11 @@ def apply_and_restart(staging: Path):
 def build_update_package(dist_dir: Path, out: Path, version: str):
     """构建 update-{version}.zip：含 exe、资源与内置 C/C++ 工具链，不含模型。"""
     dist_dir = Path(dist_dir)
-    include = [dist_dir / f"{APP_NAME}.exe"]
+    # 找主 exe（打包出来是 IN-code.exe，不是 APP_NAME.exe）
+    exe_files = list(dist_dir.glob("*.exe"))
+    if not exe_files:
+        raise FileNotFoundError(f"在 {dist_dir} 下找不到 exe")
+    include = [exe_files[0]]
     # assets 为界面资源；runtime/toolchain 为内置 gcc/g++；runtime/python 为内置
     # Python 运行时，增量更新都必须带上，否则老版本用户升级后仍无法运行对应语言
     for sub in ("assets", "runtime/toolchain", "runtime/python"):

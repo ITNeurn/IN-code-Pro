@@ -7,10 +7,11 @@
 #
 # 脚本自动完成：
 #   - PyInstaller 打包
-#   - Inno Setup 编译安装包
+#   - Inno Setup 编译完整安装包（Setup-{ver}.exe）
+#   - 构建增量更新包（update-{ver}.zip，软件内自动更新用）
 #   - git add / commit / push
 #   - 创建 GitHub Release
-#   - 上传安装包到 Release
+#   - 上传两个包到 Release
 
 param(
     [Parameter(Mandatory=$true)]
@@ -32,11 +33,13 @@ $version = $versionMatch.Groups[1].Value
 $tag = "v$version"
 $setupName = "IN-code-Pro-Setup-$version.exe"
 $setupPath = "$PROJECT_DIR\installer\$setupName"
+$updateZipName = "update-$version.zip"
+$updateZipPath = "$PROJECT_DIR\installer\$updateZipName"
 
 Write-Host "=== 发布 IN-code-Pro $tag ===" -ForegroundColor Cyan
 
 # 1. PyInstaller 打包
-Write-Host "`n[1/5] PyInstaller 打包..." -ForegroundColor Yellow
+Write-Host "`n[1/6] PyInstaller 打包..." -ForegroundColor Yellow
 Set-Location $PROJECT_DIR
 python -m PyInstaller --noconfirm IN-code-quick.spec
 if ($LASTEXITCODE -ne 0) { Write-Error "PyInstaller 失败"; exit 1 }
@@ -47,27 +50,40 @@ if (Test-Path "$PROJECT_DIR\dist\IN-code") {
 }
 Rename-Item "$PROJECT_DIR\dist\IN-code-quick" "IN-code"
 
-# 2. Inno Setup 编译安装包
-Write-Host "`n[2/5] Inno Setup 编译安装包..." -ForegroundColor Yellow
+# 2. Inno Setup 编译完整安装包
+Write-Host "`n[2/6] Inno Setup 编译完整安装包..." -ForegroundColor Yellow
 & $ISCC "$PROJECT_DIR\installer.iss"
 if ($LASTEXITCODE -ne 0) { Write-Error "Inno Setup 失败"; exit 1 }
 if (-not (Test-Path $setupPath)) { Write-Error "安装包不存在: $setupPath"; exit 1 }
 
-$sizeMB = [math]::Round((Get-Item $setupPath).Length / 1MB, 1)
-Write-Host "  安装包: $setupName ($sizeMB MB)" -ForegroundColor Green
+$setupSizeMB = [math]::Round((Get-Item $setupPath).Length / 1MB, 1)
+Write-Host "  完整安装包: $setupName ($setupSizeMB MB)" -ForegroundColor Green
 
-# 3. git commit + push
-Write-Host "`n[3/5] git 提交并推送..." -ForegroundColor Yellow
+# 3. 构建增量更新包（update-{ver}.zip）
+Write-Host "`n[3/6] 构建增量更新包..." -ForegroundColor Yellow
+python -c "
+from pathlib import Path
+from core.updater import build_update_package
+build_update_package(Path(r'$PROJECT_DIR\dist\IN-code'), Path(r'$updateZipPath'), '$version')
+print('  增量包构建完成')
+"
+if (-not (Test-Path $updateZipPath)) { Write-Error "增量包不存在: $updateZipPath"; exit 1 }
+
+$updateSizeMB = [math]::Round((Get-Item $updateZipPath).Length / 1MB, 1)
+Write-Host "  增量更新包: $updateZipName ($updateSizeMB MB)" -ForegroundColor Green
+
+# 4. git commit + push
+Write-Host "`n[4/6] git 提交并推送..." -ForegroundColor Yellow
 git add -A
 git commit -m "$tag`: $ReleaseNotes"
 if ($LASTEXITCODE -ne 0) {
     Write-Host "  没有新的改动，跳过 commit" -ForegroundColor Gray
 }
 git push origin main
-if ($LASTEXITCODE -ne 0) { Write-Error "git push 失败"; exit 1 }
+if ($LASTEXITCODE -ne 0) { Write-Error "git push 失败（代码已 commit，网络恢复后手动 push）"; }
 
-# 4. 创建 GitHub Release
-Write-Host "`n[4/5] 创建 GitHub Release..." -ForegroundColor Yellow
+# 5. 创建 GitHub Release
+Write-Host "`n[5/6] 创建 GitHub Release..." -ForegroundColor Yellow
 $cred = (Get-Content ~/.git-credentials | Select-String "github.com").ToString()
 $token = $cred -replace "https://ITNeurn:","" -replace "@github.com",""
 $headers = @{ "Authorization" = "Bearer $token"; "Accept" = "application/vnd.github+json" }
@@ -75,16 +91,22 @@ $headers = @{ "Authorization" = "Bearer $token"; "Accept" = "application/vnd.git
 $bodyObj = @{
     tag_name = $tag
     name = "$tag - $ReleaseNotes"
-    body = "## 更新内容`n$ReleaseNotes`n`n### 安装包`n- $setupName ($sizeMB MB)"
+    body = "## 更新内容`n$ReleaseNotes`n`n### 下载`n- **完整安装包**（首次安装）：$setupName ($setupSizeMB MB)`n- **增量更新包**（软件内自动更新）：$updateZipName ($updateSizeMB MB)"
 }
 $bodyJson = $bodyObj | ConvertTo-Json
 $resp = Invoke-RestMethod -Uri "https://api.github.com/repos/ITNeurn/IN-code-Pro/releases" -Method Post -Headers $headers -Body $bodyJson -ContentType "application/json"
 $releaseId = $resp.id
 Write-Host "  Release ID: $releaseId" -ForegroundColor Green
 
-# 5. 上传安装包到 Release
-Write-Host "`n[5/5] 上传安装包到 Release..." -ForegroundColor Yellow
-$uri = "https://uploads.github.com/repos/ITNeurn/IN-code-Pro/releases/$releaseId/assets?name=$setupName"
-$resp2 = Invoke-RestMethod -Uri $uri -Method Post -Headers $headers -InFile $setupPath -ContentType "application/octet-stream"
+# 6. 上传两个包
+Write-Host "`n[6/6] 上传安装包和增量包到 Release..." -ForegroundColor Yellow
+
+$uri1 = "https://uploads.github.com/repos/ITNeurn/IN-code-Pro/releases/$releaseId/assets?name=$setupName"
+$resp1 = Invoke-RestMethod -Uri $uri1 -Method Post -Headers $headers -InFile $setupPath -ContentType "application/octet-stream"
+Write-Host "  完整安装包: $($resp1.browser_download_url)" -ForegroundColor Green
+
+$uri2 = "https://uploads.github.com/repos/ITNeurn/IN-code-Pro/releases/$releaseId/assets?name=$updateZipName"
+$resp2 = Invoke-RestMethod -Uri $uri2 -Method Post -Headers $headers -InFile $updateZipPath -ContentType "application/octet-stream"
+Write-Host "  增量更新包: $($resp2.browser_download_url)" -ForegroundColor Green
+
 Write-Host "`n=== 发布完成 ===" -ForegroundColor Green
-Write-Host "下载地址: $($resp2.browser_download_url)" -ForegroundColor Cyan
