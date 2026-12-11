@@ -3,6 +3,15 @@ import subprocess
 from pathlib import Path
 from PyQt6.QtCore import QObject, pyqtSignal
 
+# 全局 settings 引用（由 main_window 启动时注入）
+_settings = None
+
+
+def init_settings(settings):
+    """由主窗口启动时调用，注入 Settings 实例以便读取 github_token。"""
+    global _settings
+    _settings = settings
+
 
 def _git(args, cwd, timeout=30):
     try:
@@ -16,6 +25,23 @@ def _git(args, cwd, timeout=30):
         return -1, "", "git 未安装"
     except Exception as e:
         return -1, "", str(e)
+
+
+def _auth_url(path: Path) -> str:
+    """读取 origin URL，如果有 github_token，注入 token 认证。"""
+    rc, url, _ = _git(["remote", "get-url", "origin"], path)
+    if rc != 0 or not url:
+        return ""
+    token = ""
+    if _settings:
+        token = _settings.get("github_token", "").strip()
+    if not token:
+        return url  # 无 token，用原始 URL（依赖系统凭据）
+    # 把 https://github.com/user/repo.git 转成 https://x-access-token:TOKEN@github.com/user/repo.git
+    if url.startswith("https://") and "github.com" in url and "@" not in url:
+        rest = url[len("https://"):]
+        return f"https://x-access-token:{token}@{rest}"
+    return url
 
 
 def is_git_repo(path: Path) -> bool:
@@ -76,11 +102,15 @@ def commit(path: Path, message: str) -> tuple:
 
 
 def push(path: Path) -> tuple:
-    """推送当前分支到 origin 的同名分支。"""
+    """推送当前分支到 origin 的同名分支，自动注入 GitHub Token。"""
     branch = get_branch(path)
     if not branch:
         return False, "无法获取当前分支名"
-    rc, out, err = _git(["push", "-u", "origin", branch], path, timeout=120)
+    auth_url = _auth_url(path)
+    if auth_url:
+        rc, out, err = _git(["push", "-u", auth_url, branch], path, timeout=120)
+    else:
+        rc, out, err = _git(["push", "-u", "origin", branch], path, timeout=120)
     return rc == 0, out or err
 
 

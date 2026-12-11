@@ -32,6 +32,7 @@ from .widgets.styles import GLOBAL_QSS, GLOW_QSS
 from .widgets.light_stage import LightStage
 from .widgets.particle_transition import ParticleTransition
 from .widgets.git_panel import GitPanel
+from core.git_integration import init_settings as _init_git_settings
 from .dialogs.status_dialogs import (CompileDialog, LibraryInstallDialog,
                                      UnderstandFailureDialog)
 
@@ -107,6 +108,7 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.settings = Settings()
         self.project = Project(language=self.settings.get("language", "python"))
+        _init_git_settings(self.settings)   # 注入 settings 到 git_integration
 
         self.setWindowTitle(f"{APP_NAME} v{APP_VERSION}")
         self.resize(1180, 760)
