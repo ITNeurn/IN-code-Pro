@@ -2,7 +2,7 @@
 ; 先运行 PyInstaller 生成 dist\IN-code，再执行本脚本
 
 #define APP_NAME "IN-code 工程版"
-#define APP_VERSION "3.1.1"
+#define APP_VERSION "3.1.2"
 #define SRC_DIR "dist\IN-code"
 #define OUT_DIR "installer"
 

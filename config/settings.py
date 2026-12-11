@@ -23,7 +23,7 @@ CONFIG_FILE = APP_DATA_DIR / "config.json"                  # 配置文件
 MODEL_STORAGE_DEFAULT = APP_DATA_DIR / "models"             # 本地 GGUF 模型目录
 
 # 软件版本
-APP_VERSION = "3.1.1"
+APP_VERSION = "3.1.2"
 APP_NAME = "IN-code 工程版"
 
 # 默认配置

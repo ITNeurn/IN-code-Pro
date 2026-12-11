@@ -15,7 +15,7 @@ from PyQt6.QtWidgets import (QMainWindow, QWidget, QHBoxLayout, QVBoxLayout,
                              QPushButton, QComboBox, QStackedWidget, QMenu,
                              QFileDialog, QMessageBox, QInputDialog, QDialog,
                              QLabel, QLineEdit, QRadioButton,
-                             QDialogButtonBox, QFormLayout)
+                             QDialogButtonBox, QFormLayout, QDockWidget)
 
 from config.settings import Settings, APP_NAME, APP_VERSION
 from core.project import Project, PROJECT_EXT, LANG_EXT, LANG_NAMES, EXT_LANG, SOURCE_EXTS
@@ -154,11 +154,9 @@ class MainWindow(QMainWindow):
 
         # ---------------- Git 面板（右侧 dock，默认隐藏） ----------------
         self.git_panel = GitPanel()
-        self.git_dock = self.addDockWidget(
-            Qt.DockWidgetArea.RightDockWidgetArea,
-            self.git_panel,
-            "Git",
-        )
+        self.git_dock = QDockWidget("Git", self)
+        self.git_dock.setWidget(self.git_panel)
+        self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self.git_dock)
         self.git_dock.setVisible(False)
         self.git_panel.status_changed.connect(
             lambda s: self.status_label.setText(s)
