@@ -388,13 +388,13 @@ def apply_and_restart(staging: Path):
 
 
 def build_update_package(dist_dir: Path, out: Path, version: str):
-    """构建 update-{version}.zip：含 exe、资源与内置 C/C++ 工具链，不含模型。"""
+    """构建 update-{version}.zip：含主 exe、updater.exe、资源与内置 C/C++ 工具链。"""
     dist_dir = Path(dist_dir)
-    # 找主 exe（打包出来是 IN-code.exe，不是 APP_NAME.exe）
-    exe_files = list(dist_dir.glob("*.exe"))
+    # 所有顶层 exe（主程序 + updater.exe）都要带上
+    exe_files = [p for p in dist_dir.glob("*.exe") if p.is_file()]
     if not exe_files:
         raise FileNotFoundError(f"在 {dist_dir} 下找不到 exe")
-    include = [exe_files[0]]
+    include = list(exe_files)
     # assets 为界面资源；runtime/toolchain 为内置 gcc/g++；runtime/python 为内置
     # Python 运行时，增量更新都必须带上，否则老版本用户升级后仍无法运行对应语言
     for sub in ("assets", "runtime/toolchain", "runtime/python"):
