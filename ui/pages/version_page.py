@@ -25,7 +25,7 @@ class VersionPage(QWidget):
         lab = QLabel(f"软件版本：{APP_VERSION}")
         lab.setStyleSheet("font-size:15px;")
         lay.addWidget(lab)
-        lay.addWidget(QLabel(f"{APP_NAME} —— 用自然语言逻辑学编程"))
+        lay.addWidget(QLabel(f"{APP_NAME} —— 工程化学习编程工具"))
 
         self.check_btn = QPushButton("检查更新")
         self.check_btn.clicked.connect(self._check)
