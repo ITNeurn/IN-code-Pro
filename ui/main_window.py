@@ -310,8 +310,11 @@ class MainWindow(QMainWindow):
 
     def open_project(self, path: str) -> bool:
         """打开指定文件并回填界面（菜单与命令行共用）。
-        .incode/.ccproj 走项目格式；.py/.c/.cpp/.java/.html 直接当源码载入。"""
+        .incode/.ccproj 走项目格式；.py/.c/.cpp/.java/.html 直接当源码载入；.exe 走 PyInstaller 解包。"""
         ext = Path(path).suffix.lower()
+        # exe 走解包路径（跳过翻译、跳过源码载入）
+        if ext == ".exe":
+            return self._open_exe(path)
         try:
             if ext in SOURCE_EXTS:
                 project = Project.load_source(path)
@@ -332,7 +335,73 @@ class MainWindow(QMainWindow):
             self.btn_mode.setText("进入AI模式")
             self.terminal_dock.show()
         self._update_title()
+        # 「代码导入自动翻译」开关开启 + 是源码文件 + 还没有自然语言描述 → 后台调 AI 生成描述
+        if (self.settings.get("code_import_translate", False)
+                and ext in SOURCE_EXTS
+                and not project.description.strip()
+                and project.generated_code.strip()):
+            self._translate_code_to_description(project.generated_code)
         return True
+
+    def _open_exe(self, path: str) -> bool:
+        """把 PyInstaller 打包的 exe 解包到工作目录，跳过翻译。"""
+        from core.exe_extractor import extract_exe, find_python_main
+        import tempfile
+        exe_path = Path(path)
+        # 解包到 ~/.incode_pro/extracted/<exe 名>/
+        out_dir = Path.home() / ".incode_pro" / "extracted" / exe_path.stem
+        try:
+            files = extract_exe(exe_path, out_dir)
+        except ValueError as e:
+            QMessageBox.critical(self, "解包失败", str(e))
+            return False
+        # 终端提示解出了哪些文件
+        self.terminal_dock.show()
+        self.terminal.append(f"[exe 解包] {exe_path.name} → {out_dir}")
+        self.terminal.append(f"[exe 解包] 共解出 {len(files)} 个文件")
+        # 找用户入口 .pyc
+        main_pyc = find_python_main(files)
+        if main_pyc:
+            self.terminal.append(f"[exe 解包] 疑似入口：{main_pyc.name}")
+        # 不填充代码区（.pyc 是字节码，用户去解包目录里自己改）
+        self.project = Project(language="python", description="", generated_code="")
+        self.ai_page.set_description("")
+        self.ai_page.set_code("")
+        self.trad_page.set_code("")
+        self._update_title()
+        return True
+
+    def _translate_code_to_description(self, code: str):
+        """后台调用 AI，把代码翻译成自然语言描述，回填到 AI 模式。"""
+        from core.ai_client import ChatWorker
+        prompt = (
+            "请阅读以下代码，用简洁的自然语言（中文）描述这个程序的功能和运行逻辑。"
+            "不要输出代码，不要解释语法，只要一段 3-8 句话的口语化描述，"
+            "让没看过代码的人能看懂这个程序是做什么的、怎么运行的。\n\n"
+            f"代码：\n{code[:4000]}"   # 截断防止超长
+        )
+        self._translate_worker = ChatWorker(self.settings, prompt)
+        self._translate_worker.done.connect(self._on_translate_done)
+        self._translate_worker.error.connect(self._on_translate_error)
+        self._translate_worker.start()
+
+    def _on_translate_done(self, desc: str):
+        """AI 翻译完成：回填到 AI 模式描述框。"""
+        desc = desc.strip()
+        if not desc:
+            return
+        # 追加到现有描述（可能用户已手动输入了一些）
+        existing = self.ai_page.description()
+        new_text = f"{existing}\n\n{desc}".strip() if existing else desc
+        self.ai_page.set_description(new_text)
+        self.project.description = new_text
+
+    def _on_translate_error(self, err: str):
+        """翻译失败：不打扰用户，只在终端打一行。"""
+        try:
+            self.terminal.append(f"[代码导入翻译] 失败：{err}")
+        except Exception:
+            pass
 
     def _update_title(self):
         """标题栏显示当前项目文件名，便于确认文件已载入。"""

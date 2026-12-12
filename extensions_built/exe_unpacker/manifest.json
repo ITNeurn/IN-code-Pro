@@ -1,0 +1,8 @@
+{
+  "name": "exe_unpacker",
+  "version": "1.0.0",
+  "description": "PyInstaller exe 解包扩展：把 PyInstaller 自解压 exe 的 CArchive 解开到 ~/.incode_pro/extracted/<exe名>/，方便查看源码 .pyc 字节码和资源文件",
+  "entry": "main.py",
+  "author": "IN-code-Pro",
+  "homepage": "https://github.com/ITNeurn/IN-code-Pro"
+}

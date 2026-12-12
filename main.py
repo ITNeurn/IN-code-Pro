@@ -115,6 +115,13 @@ def main():
         wiz = FirstRunWizard()
         wiz.exec()
 
+    # 启动时加载用户已安装的扩展
+    try:
+        from core.extensions import load_all_extensions
+        load_all_extensions()
+    except Exception:
+        pass
+
     win = MainWindow()
 
     # 命令行传入项目文件（双击 .incode / .ccproj 打开）时直接载入
