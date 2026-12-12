@@ -14,6 +14,38 @@ import sys
 import threading
 
 
+# ============================================================
+# Wine / Winlator 兼容：PyInstaller 6+ 把 DLL 放在 _internal\
+# 并用 LOAD_LIBRARY_SEARCH_* 安全标志加载，Wine 不认这个标志，
+# 导致 import PyQt6.QtWidgets 时找不到 Qt6Widgets.dll 的依赖。
+# 这里在导入 PyQt6 之前，手动把 _internal 下所有目录加入
+# DLL 搜索路径。
+# ============================================================
+def _wine_compat_dll_path():
+    if not getattr(sys, "frozen", False):
+        return
+    try:
+        base = os.path.dirname(sys.executable)
+        internal = os.path.join(base, "_internal")
+        # 顶层 + PyQt6\Qt6\bin
+        for d in (internal,
+                  os.path.join(internal, "PyQt6"),
+                  os.path.join(internal, "PyQt6", "Qt6"),
+                  os.path.join(internal, "PyQt6", "Qt6", "bin")):
+            if os.path.isdir(d):
+                try:
+                    os.add_dll_directory(d)
+                except (OSError, AttributeError):
+                    pass
+                # 同时塞进 PATH 兜底
+                os.environ["PATH"] = d + os.pathsep + os.environ.get("PATH", "")
+    except Exception:
+        pass
+
+
+_wine_compat_dll_path()
+
+
 def _setup_crash_logging():
     """冻结状态下：重定向输出 + 记录未捕获异常到日志文件。"""
     if not getattr(sys, "frozen", False):

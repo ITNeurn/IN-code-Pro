@@ -21,7 +21,7 @@ MODEL_STORAGE_DEFAULT = APP_DATA_DIR / "models"             # 本地 GGUF 模型
 KEY_FILE = APP_DATA_DIR / ".secret_key"                     # Fernet 密钥文件
 
 # 软件版本
-APP_VERSION = "3.1.5"
+APP_VERSION = "3.1.6"
 APP_NAME = "IN-code 工程版"
 
 # 敏感字段（加密存储）
