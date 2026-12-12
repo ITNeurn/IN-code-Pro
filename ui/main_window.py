@@ -371,15 +371,29 @@ class MainWindow(QMainWindow):
         self._update_title()
         return True
 
-    def _translate_code_to_description(self, code: str):
-        """后台调用 AI，把代码翻译成自然语言描述，回填到 AI 模式。"""
+    def _translate_code_to_description(self, code: str, filename: str = ""):
+        """后台调用 AI，把代码翻译成结构化中文功能说明，回填到 AI 模式。"""
         from core.ai_client import ChatWorker
         prompt = (
-            "请阅读以下代码，用简洁的自然语言（中文）描述这个程序的功能和运行逻辑。"
-            "不要输出代码，不要解释语法，只要一段 3-8 句话的口语化描述，"
-            "让没看过代码的人能看懂这个程序是做什么的、怎么运行的。\n\n"
-            f"代码：\n{code[:4000]}"   # 截断防止超长
+            "请仔细阅读下面的代码，写一份**详细、具体、结构化**的中文功能说明，"
+            "让没看过代码的人能完整理解这个程序。\n\n"
+            "必须包含（按此顺序，每点 1-3 句话）：\n"
+            "1. **程序是做什么的**：一句话概括。\n"
+            "2. **界面长什么样**：窗口大小、标题、有哪些按钮/输入框/显示区。\n"
+            "3. **启动时做了什么**：初始化了哪些数据、加载了哪些资源。\n"
+            "4. **核心交互流程**：用户能做哪些操作，点了之后会发生什么。\n"
+            "5. **用到的重要技术点**：哪些库、哪些数据结构、哪些算法（代码里真出现的）。\n"
+            "6. **边界和限制**：能做什么 / 不能做什么。\n\n"
+            "严格要求：\n"
+            "- 只描述代码里真实出现的内容，不要脑补、不要推测代码里没有的功能。\n"
+            "- 不要输出代码、不要解释语法。\n"
+            "- 总长度 150-400 字，不要太短也不要太长。\n\n"
+            f"代码：\n{code[:12000]}"
         )
+        # 显示终端并打提示，让用户知道后台在翻译
+        self.terminal_dock.show()
+        name = filename or (self.project.path.name if self.project.path else "代码")
+        self.terminal.append(f"[代码导入翻译] 正在用 AI 翻译 {name}，请稍候…")
         self._translate_worker = ChatWorker(self.settings, prompt)
         self._translate_worker.done.connect(self._on_translate_done)
         self._translate_worker.error.connect(self._on_translate_error)
@@ -389,15 +403,16 @@ class MainWindow(QMainWindow):
         """AI 翻译完成：回填到 AI 模式描述框。"""
         desc = desc.strip()
         if not desc:
+            self.terminal.append("[代码导入翻译] AI 未返回内容")
             return
-        # 追加到现有描述（可能用户已手动输入了一些）
         existing = self.ai_page.description()
         new_text = f"{existing}\n\n{desc}".strip() if existing else desc
         self.ai_page.set_description(new_text)
         self.project.description = new_text
+        self.terminal.append(f"[代码导入翻译] 完成（{len(desc)} 字），已填入 AI 模式描述框")
 
     def _on_translate_error(self, err: str):
-        """翻译失败：不打扰用户，只在终端打一行。"""
+        """翻译失败：在终端打一行。"""
         try:
             self.terminal.append(f"[代码导入翻译] 失败：{err}")
         except Exception:

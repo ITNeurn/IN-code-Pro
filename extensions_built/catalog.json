@@ -1,0 +1,11 @@
+{
+  "catalog_version": 1,
+  "extensions": [
+    {
+      "name": "exe_unpacker",
+      "version": "1.0.0",
+      "description": "PyInstaller exe 解包：把 .exe 自动解开到 ~/.incode_pro/extracted/<exe名>/，方便查看 .pyc 字节码和资源文件",
+      "url": "https://github.com/ITNeurn/IN-code-Pro/releases/download/v3.1.7/exe_unpacker-1.0.0.incodeext"
+    }
+  ]
+}
