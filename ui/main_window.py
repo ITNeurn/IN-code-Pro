@@ -346,7 +346,6 @@ class MainWindow(QMainWindow):
     def _open_exe(self, path: str) -> bool:
         """把 PyInstaller 打包的 exe 解包到工作目录，跳过翻译。"""
         from core.exe_extractor import extract_exe, find_python_main
-        import tempfile
         exe_path = Path(path)
         # 解包到 ~/.incode_pro/extracted/<exe 名>/
         out_dir = Path.home() / ".incode_pro" / "extracted" / exe_path.stem
@@ -363,13 +362,41 @@ class MainWindow(QMainWindow):
         main_pyc = find_python_main(files)
         if main_pyc:
             self.terminal.append(f"[exe 解包] 疑似入口：{main_pyc.name}")
-        # 不填充代码区（.pyc 是字节码，用户去解包目录里自己改）
+        # 清空代码区（.pyc 是字节码，用户去文件树里看）
         self.project = Project(language="python", description="", generated_code="")
         self.ai_page.set_description("")
         self.ai_page.set_code("")
         self.trad_page.set_code("")
+        # 文件树指向解包目录
+        try:
+            self.trad_page.file_tree.set_root(out_dir)
+            # 双击文件树项时回填代码区
+            try:
+                self.trad_page.file_tree.file_opened.disconnect()
+            except (TypeError, RuntimeError):
+                pass
+            self.trad_page.file_tree.file_opened.connect(self._on_extracted_file_opened)
+        except Exception:
+            pass
+        # 强制切到传统模式（用户要看文件树）
+        self.stack.setCurrentWidget(self.trad_page)
+        self.btn_mode.setText("进入AI模式")
         self._update_title()
         return True
+
+    def _on_extracted_file_opened(self, file_path: str):
+        """用户双击解包目录里的文件，把内容塞进传统模式代码区（.pyc 是二进制，只显示前几字节）。"""
+        p = Path(file_path)
+        try:
+            data = p.read_bytes()
+            # 尝试当文本读（.py / .json / .txt / .pyc 都按 utf-8 试试，失败就显示十六进制）
+            try:
+                text = data.decode("utf-8", errors="replace")[:50000]
+            except Exception:
+                text = data[:2000].hex()
+            self.trad_page.set_code(f"# 文件：{p.name}\n# 大小：{len(data)} 字节\n" + "-" * 40 + "\n" + text)
+        except Exception as e:
+            self.terminal.append(f"[exe 解包] 读取 {p.name} 失败：{e}")
 
     def _translate_code_to_description(self, code: str, filename: str = ""):
         """后台调用 AI，把代码翻译成结构化中文功能说明，回填到 AI 模式。"""
