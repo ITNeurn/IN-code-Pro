@@ -3,6 +3,7 @@ from .storage_page import StoragePage
 from .theme_page import ThemePage
 from .quality_page import QualityPage
 from .code_import_page import CodeImportPage
+from .customize_page import CustomizePage
 from .api_page import ApiPage
 from .local_model_page import LocalModelPage
 from .cloud_api_page import CloudApiPage
@@ -11,5 +12,5 @@ from .super_mode_page import SuperModePage
 from .extensions_page import ExtensionsPage
 
 __all__ = ["StoragePage", "ThemePage", "QualityPage", "CodeImportPage",
-           "ApiPage", "LocalModelPage", "CloudApiPage", "VersionPage",
-           "SuperModePage", "ExtensionsPage"]
+           "CustomizePage", "ApiPage", "LocalModelPage", "CloudApiPage",
+           "VersionPage", "SuperModePage", "ExtensionsPage"]
