@@ -15,11 +15,13 @@ from core.extensions import (
     uninstall_extension, extensions_dir,
 )
 
-# 远程扩展目录（raw 地址，跟着仓库走）
-CATALOG_URL = (
-    "https://raw.githubusercontent.com/ITNeurn/IN-code-Pro/main/"
-    "extensions_built/catalog.json"
-)
+# 远程扩展目录：先试 raw（最新），失败回退 jsDelivr CDN（国内能访问）
+CATALOG_URLS = [
+    # jsDelivr CDN，国内友好
+    "https://cdn.jsdelivr.net/gh/ITNeurn/IN-code-Pro@main/extensions_built/catalog.json",
+    # raw，官方最新
+    "https://raw.githubusercontent.com/ITNeurn/IN-code-Pro/main/extensions_built/catalog.json",
+]
 
 
 class _CatalogFetcher(QThread):
@@ -28,13 +30,18 @@ class _CatalogFetcher(QThread):
     failed = pyqtSignal(str)
 
     def run(self):
-        try:
-            req = urllib.request.Request(CATALOG_URL, headers={"User-Agent": "IN-code-Pro"})
-            with urllib.request.urlopen(req, timeout=10) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
-            self.done.emit(data.get("extensions", []))
-        except Exception as e:
-            self.failed.emit(str(e))
+        last_err = None
+        for url in CATALOG_URLS:
+            try:
+                req = urllib.request.Request(url, headers={"User-Agent": "IN-code-Pro"})
+                with urllib.request.urlopen(req, timeout=10) as resp:
+                    data = json.loads(resp.read().decode("utf-8"))
+                self.done.emit(data.get("extensions", []))
+                return
+            except Exception as e:
+                last_err = e
+                continue
+        self.failed.emit(str(last_err))
 
 
 class ExtensionsPage(QWidget):
