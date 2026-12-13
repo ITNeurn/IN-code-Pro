@@ -1,0 +1,8 @@
+{
+  "name": "pyc_disasm",
+  "version": "1.0.0",
+  "description": "对 exe 解包出来的 Python code object 做静态反编译：提取字符串常量 + dis 反汇编，输出 .dis 文本供阅读",
+  "entry": "main.py",
+  "author": "IN-code-Pro",
+  "homepage": "https://github.com/ITNeurn/IN-code-Pro"
+}

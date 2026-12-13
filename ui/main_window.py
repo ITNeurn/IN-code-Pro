@@ -223,6 +223,7 @@ class MainWindow(QMainWindow):
         em = QMenu(self)
         em.addAction("导出源码…", self._export_source)
         em.addAction("打包为 exe…", self._export_exe)
+        em.addAction("打包为 dll…", self._export_dll)
         em.addAction("打包为 APK…", self._export_apk)
         self.btn_export.setMenu(em)
         bar.addWidget(self.btn_export)
@@ -620,6 +621,48 @@ class MainWindow(QMainWindow):
         self._exe_worker.error.connect(
             lambda m: QMessageBox.critical(self, "打包失败", m))
         self._exe_worker.start()
+
+    def _export_dll(self):
+        """把 C/C++ 代码打包成 Windows dll（gcc -shared）。"""
+        lang = self._current_lang()
+        if lang not in ("c", "cpp"):
+            QMessageBox.information(self, "不支持", "打包为 dll 仅支持 C / C++ 代码")
+            return
+        code = self.trad_page.code()
+        if not code.strip():
+            QMessageBox.information(self, "没有代码", "当前没有可打包的 C/C++ 代码")
+            return
+        out_dir = QFileDialog.getExistingDirectory(self, "选择 dll 输出目录")
+        if not out_dir:
+            return
+        self.terminal.append_line("[导出] 正在编译 dll（gcc -shared）…")
+        from PyQt6.QtCore import QThread, pyqtSignal
+
+        class _DllWorker(QThread):
+            done = pyqtSignal(str)
+            error = pyqtSignal(str)
+
+            def __init__(self, code, lang, out):
+                super().__init__()
+                self.code, self.lang, self.out = code, lang, out
+
+            def run(self):
+                try:
+                    from core.compiler import build_dll
+                    dll = build_dll(self.code, self.lang, "main")
+                    import shutil, os
+                    target = os.path.join(self.out, "main.dll")
+                    shutil.copy2(dll, target)
+                    self.done.emit(target)
+                except Exception as e:
+                    self.error.emit(str(e))
+
+        self._dll_worker = _DllWorker(code, lang, out_dir)
+        self._dll_worker.done.connect(
+            lambda p: self.terminal.append_line(f"[导出] dll 已生成：{p}"))
+        self._dll_worker.error.connect(
+            lambda m: QMessageBox.critical(self, "打包失败", m))
+        self._dll_worker.start()
 
     def _export_apk(self):
         """导出 Android APK（WSL2 + buildozer）；首次使用会引导安装 WSL2。"""

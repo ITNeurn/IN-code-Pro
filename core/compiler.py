@@ -293,3 +293,41 @@ class RunWorker(QThread):
         """终止正在运行的程序。"""
         if self._proc and self._proc.poll() is None:
             self._proc.kill()
+
+
+# ------------------------------------------------------------ 模块级：dll 打包
+def build_dll(code: str, language: str = "c", name: str = "main") -> Path:
+    """把 C/C++ 代码编译成 Windows dll（gcc -shared）。
+
+    用户代码里需要用 __declspec(dllexport) 标记要导出的函数，
+    否则 dll 是空壳。返回生成的 dll 路径。
+    """
+    compiler = find_c_compiler(language)
+    if not compiler:
+        raise RuntimeError(
+            f"未找到 {('gcc' if language == 'c' else 'g++')} 编译器"
+        )
+    ext = ".c" if language == "c" else ".cpp"
+    src = SRC_DIR / f"{name}{ext}"
+    src.write_text(code, encoding="utf-8")
+    dll = BUILD_DIR / f"{name}.dll"
+    BUILD_DIR.mkdir(parents=True, exist_ok=True)
+    std = "-std=c17" if language == "c" else "-std=c++17"
+    inc_dir = Path(compiler).parent.parent / "include"
+    inc_flags = ["-idirafter", str(inc_dir)] if inc_dir.is_dir() else []
+    env = os.environ.copy()
+    env["LANG"] = "C"
+    env["LC_ALL"] = "C"
+    for d in toolchain_bin_dirs():
+        if d.exists():
+            env["PATH"] = str(d) + os.pathsep + env.get("PATH", "")
+            break
+    proc = subprocess.run(
+        [compiler, str(src), "-shared", "-o", str(dll), std, "-O2",
+         "-static-libgcc", "-static-libstdc++", *inc_flags],
+        capture_output=True, text=True, encoding="utf-8",
+        errors="replace", env=env,
+    )
+    if proc.returncode != 0:
+        raise RuntimeError("dll 编译失败：\n" + proc.stderr[-2000:])
+    return dll
