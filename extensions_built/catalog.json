@@ -1,11 +1,17 @@
 {
-  "catalog_version": 1,
+  "catalog_version": 2,
   "extensions": [
     {
       "name": "exe_unpacker",
       "version": "1.0.0",
       "description": "PyInstaller exe 解包：把 .exe 自动解开到 ~/.incode_pro/extracted/<exe名>/，方便查看 .pyc 字节码和资源文件",
       "url": "https://github.com/ITNeurn/IN-code-Pro/releases/download/v3.1.7/exe_unpacker-1.0.0.incodeext"
+    },
+    {
+      "name": "pyc_disasm",
+      "version": "1.0.0",
+      "description": "对 exe 解包出来的 Python code object 做静态反编译：提取所有函数/类结构、字符串常量、SQL 语句，输出 .dis 文本（6000 行可读反汇编）",
+      "url": "https://github.com/ITNeurn/IN-code-Pro/releases/download/v3.1.10/pyc_disasm-1.0.0.incodeext"
     }
   ]
 }
