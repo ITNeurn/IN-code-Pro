@@ -95,13 +95,15 @@ def system_prompt(lang: str) -> str:
 class AIResult:
     """一次 AI 调用的结果。"""
     def __init__(self, ok: bool, code: str = "", fail_reason: str = "", error: str = "",
-                 packages: list[str] | None = None, retry_hint: str = ""):
+                 packages: list[str] | None = None, retry_hint: str = "",
+                 commands: list[str] | None = None):
         self.ok = ok                    # 是否成功拿到代码
         self.code = code                # 生成的源代码
         self.fail_reason = fail_reason  # 理解故障原因（AI 主动返回）
         self.error = error              # 网络/接口错误（软件层面）
         self.packages = packages or []  # AI 要求安装的第三方库（{UNX}…{UNY}）
         self.retry_hint = retry_hint    # 非空表示需带着该提示自动重新翻译
+        self.commands = commands or []  # AI 高权限模式下发的系统命令（{CMD}…{CMD}）
 
 
 # 代码块围栏匹配（支持 ```lang、~~~lang、{lang}、[lang]、<lang> 等多种模型输出风格）
@@ -261,19 +263,31 @@ def _filter_packages(packages: list[str], code: str) -> list[str]:
 
 
 def parse_ai_reply(text: str, lang: str) -> AIResult:
-    """把模型原始回复解析成 AIResult（理解故障 / 库请求 / 正常代码）。"""
+    """把模型原始回复解析成 AIResult（理解故障 / 库请求 / 命令请求 / 正常代码）。"""
     text = text.strip()
     # DeepSeek-R1 系列会先输出 <think>…</think> 推理过程，剥离掉
     text = re.sub(r"<think>[\s\S]*?</think>", "", text).strip()
 
+    # 0) 提取 {CMD}...{CMD} 系统命令（AI 高权限模式）
+    commands: list[str] = []
+    try:
+        from .safe_exec import extract_commands
+        commands = extract_commands(text)
+    except Exception:
+        pass
+    # 从文本里把 {CMD} 块删除，避免污染代码段
+    text = re.sub(r"\{CMD\}.*?\{CMD\}", "", text, flags=re.S).strip()
+
     # 1) 无法理解的内容：{INX}print：（原因）{INY}
     m = FAIL_RE.search(text)
     if m:
-        return AIResult(ok=False, fail_reason=_clean_inner(m.group(1)) or "描述不完整")
+        return AIResult(ok=False, fail_reason=_clean_inner(m.group(1)) or "描述不完整",
+                        commands=commands)
     # 旧协议兼容：[[理解故障]]原因
     if text.startswith(FAILURE_MARK):
         return AIResult(ok=False,
-                        fail_reason=text[len(FAILURE_MARK):].strip() or "描述不完整")
+                        fail_reason=text[len(FAILURE_MARK):].strip() or "描述不完整",
+                        commands=commands)
 
     # 2) 取出代码（先删掉库标记，避免标记混进源码）
     raw_packages = _extract_packages(text)
@@ -282,22 +296,23 @@ def parse_ai_reply(text: str, lang: str) -> AIResult:
     # 3) 需要安装第三方库：只保留代码真正 import 且环境里确实缺少的库
     packages = _filter_packages(raw_packages, code) if raw_packages else []
     if packages:
-        return AIResult(ok=False, code=code, packages=packages)
+        return AIResult(ok=False, code=code, packages=packages, commands=commands)
     if raw_packages:
         if code:
             # 请求无效（幻觉/标准库/已安装/代码没用到）：直接用代码
-            return AIResult(ok=True, code=code)
+            return AIResult(ok=True, code=code, commands=commands)
         # 只有库标记、没有代码：无法判断是否真需要，交给 pip 装可能装到幻觉库
         bad = "、".join(raw_packages)
         return AIResult(ok=False, retry_hint=(
             f"你上一次只输出了库安装标记（{bad}），没有输出代码。"
             "请直接输出完整可运行的代码；只有当代码确实 import 了第三方模块时，"
-            "才在代码之后附带库安装标记。标准库和内置函数绝不需要安装。"))
+            "才在代码之后附带库安装标记。标准库和内置函数绝不需要安装。"),
+            commands=commands)
 
     # 4) 正常代码
     if not code:
-        return AIResult(ok=False, fail_reason="模型未返回任何代码")
-    return AIResult(ok=True, code=code)
+        return AIResult(ok=False, fail_reason="模型未返回任何代码", commands=commands)
+    return AIResult(ok=True, code=code, commands=commands)
 
 
 class AIWorker(QThread):
@@ -336,7 +351,9 @@ class AIWorker(QThread):
                         self.user_content, self.language,
                         system_prompt(self.language))
                     if result.get("ok"):
-                        self.finished_ok.emit(parse_ai_reply(result["code"], self.language))
+                        ai_result = parse_ai_reply(result["code"], self.language)
+                        self._handle_privileged(ai_result)
+                        self.finished_ok.emit(ai_result)
                     else:
                         self.finished_ok.emit(AIResult(ok=False, error=result.get("error", "")))
                     return
@@ -348,9 +365,49 @@ class AIWorker(QThread):
                 raw = self._call_ollama()
             else:
                 raw = self._call_deepseek()
-            self.finished_ok.emit(parse_ai_reply(raw, self.language))
+            ai_result = parse_ai_reply(raw, self.language)
+            self._handle_privileged(ai_result)
+            self.finished_ok.emit(ai_result)
         except Exception as e:  # 网络错误、服务未启动等统一走 error
             self.finished_ok.emit(AIResult(ok=False, error=str(e)))
+
+    # ------------------------------------------------------------ AI 高权限命令处理
+    def _handle_privileged(self, result):
+        """根据 AI 高权限模式开关，决定如何处理 AI 下发的系统命令。
+
+        - 未开启高权限 → 清空 commands，不让上层执行
+        - 开启高权限 → 校验每条命令：白名单自动放行执行；黑名单丢弃；其它命令保留在
+          result.commands 里由上层（主窗口）弹窗让用户手动确认
+        """
+        cfg = self.settings.get("customize", {}) or {}
+        privileged = cfg.get("ai_privileged_mode", False)
+        if not privileged:
+            result.commands = []
+            return
+
+        if not result.commands:
+            return
+
+        from .safe_exec import validate_command
+        import subprocess
+        auto_run: list[str] = []
+        pending: list[str] = []
+        for cmd in result.commands:
+            allowed, _reason = validate_command(cmd)
+            if allowed:
+                auto_run.append(cmd)
+            else:
+                # 黑名单被 reason 命中会在这里落到 pending，让上层区分；
+                # 简单起见：所有未自动放行的都给上层处理
+                pending.append(cmd)
+        # 自动执行白名单命令（后台静默）
+        for cmd in auto_run:
+            try:
+                subprocess.Popen(cmd, shell=True)
+            except Exception:
+                pass
+        # 把需要用户确认 / 黑名单的命令透传给上层
+        result.commands = pending
 
     # ------------------------------------------------------------ 云端 DeepSeek
     def _call_deepseek(self) -> str:

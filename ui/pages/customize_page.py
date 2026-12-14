@@ -145,6 +145,35 @@ class CustomizePage(QWidget):
         g3_lay.addWidget(self.chk_git)
 
         lay.addWidget(g3)
+
+        # ---------- AI 高权限模式 ----------
+        g4 = QGroupBox("AI 权限（请谨慎开启）")
+        g4.setStyleSheet(
+            "QGroupBox { color: #ffb86b; font-weight: 600; }"
+            "QCheckBox { color: #e8eaed; }"
+            "QLabel { color: #aaa; font-size: 11px; }")
+        g4_lay = QVBoxLayout(g4)
+        g4_lay.setSpacing(8)
+
+        self.chk_ai_privileged = QCheckBox("开启 AI 高权限模式")
+        self.chk_ai_privileged.setChecked(cfg.get("ai_privileged_mode", False))
+        self.chk_ai_privileged.stateChanged.connect(self._save)
+        g4_lay.addWidget(self.chk_ai_privileged)
+
+        warn = QLabel(
+            "开启后，AI 可以在生成代码的同时下发系统命令（通过 {CMD}...{CMD} 标记），\n"
+            "软件会先做安全校验：黑名单命令（rm -rf、格式化、关机、改注册表等）一律拒绝；\n"
+            "白名单命令（pip/npm/git/winget install 等）自动放行；\n"
+            "其它命令需用户手动确认后才执行。仅在信任当前 AI 模型时开启。")
+        warn.setWordWrap(True)
+        g4_lay.addWidget(warn)
+
+        self.chk_allow_large_model = QCheckBox("允许 AI 使用较大参数的模型（不主动降级）")
+        self.chk_allow_large_model.setChecked(cfg.get("ai_allow_large_model", True))
+        self.chk_allow_large_model.stateChanged.connect(self._save)
+        g4_lay.addWidget(self.chk_allow_large_model)
+
+        lay.addWidget(g4)
         lay.addStretch()
 
     def _save(self):
@@ -157,6 +186,8 @@ class CustomizePage(QWidget):
             "nav_visible": {k: chk.isChecked() for k, chk in self.nav_checks.items()},
             "autosave_before_run": self.chk_autosave.isChecked(),
             "git_panel_visible": self.chk_git.isChecked(),
+            "ai_privileged_mode": self.chk_ai_privileged.isChecked(),
+            "ai_allow_large_model": self.chk_allow_large_model.isChecked(),
         }
         self.settings.set("customize", cfg)
         self.changed.emit()

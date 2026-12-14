@@ -193,12 +193,14 @@ class AiTeamPage(QWidget):
 
         btn_row = QHBoxLayout()
         btn_add = QPushButton("＋ 新增端点")
+        btn_detect = QPushButton("🔍 探测本地 Ollama 模型")
         btn_edit = QPushButton("编辑")
         btn_del = QPushButton("删除")
         btn_add.clicked.connect(self._add_endpoint)
+        btn_detect.clicked.connect(self._detect_ollama)
         btn_edit.clicked.connect(self._edit_endpoint)
         btn_del.clicked.connect(self._del_endpoint)
-        for b in (btn_add, btn_edit, btn_del):
+        for b in (btn_add, btn_detect, btn_edit, btn_del):
             b.setStyleSheet("QPushButton { background: #2a2d33; color: #e8eaed; "
                             "padding: 6px 12px; border-radius: 4px; }"
                             "QPushButton:hover { background: #3a3d43; }")
@@ -306,6 +308,73 @@ class AiTeamPage(QWidget):
         self._cfg.endpoints = [e for e in self._cfg.endpoints if e.id != ep_id]
         self._reload_list()
         self._save()
+
+    def _detect_ollama(self):
+        """探测本机 Ollama 服务已安装的模型，自动批量添加为端点。"""
+        import requests
+        host = "http://localhost:11434"
+        try:
+            resp = requests.get(f"{host}/api/tags", timeout=3)
+            resp.raise_for_status()
+            models = [m["name"] for m in resp.json().get("models", [])]
+        except requests.ConnectionError:
+            QMessageBox.warning(self, "探测失败",
+                                "无法连接到本机 Ollama 服务。\n"
+                                "请先启动 Ollama（安装后默认在后台运行）。")
+            return
+        except Exception as e:
+            QMessageBox.warning(self, "探测失败", f"Ollama 接口返回错误：{e}")
+            return
+
+        if not models:
+            QMessageBox.information(self, "探测完成",
+                                    "Ollama 服务已连接，但还没有安装任何模型。\n"
+                                    "可以先运行 `ollama pull deepseek-r1:7b` 下载模型。")
+            return
+
+        # 弹出多选框让用户勾选要添加的模型
+        from PyQt6.QtWidgets import QDialog, QCheckBox, QDialogButtonBox
+        dlg = QDialog(self)
+        dlg.setWindowTitle(f"发现 {len(models)} 个本地模型")
+        dlg.resize(420, 360)
+        lay = QVBoxLayout(dlg)
+        lay.addWidget(QLabel("勾选要加入协同团队的本地模型："))
+        checks = []
+        for m in models:
+            chk = QCheckBox(m)
+            chk.setChecked(True)
+            lay.addWidget(chk)
+            checks.append((m, chk))
+        box = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok
+                               | QDialogButtonBox.StandardButton.Cancel)
+        box.accepted.connect(dlg.accept)
+        box.rejected.connect(dlg.reject)
+        lay.addWidget(box)
+        if not dlg.exec():
+            return
+
+        added = 0
+        existing_models = {e.model for e in self._cfg.endpoints
+                           if "localhost:11434" in e.base_url}
+        for model, chk in checks:
+            if not chk.isChecked():
+                continue
+            if model in existing_models:
+                continue    # 已存在，跳过
+            self._cfg.endpoints.append(ApiEndpoint(
+                id=uuid.uuid4().hex[:8],
+                name=f"本地 Ollama · {model}",
+                base_url=f"{host}/v1",
+                api_key="",                       # 本地无需 key
+                model=model,
+                role="worker",
+            ))
+            added += 1
+        self._reload_list()
+        self._save()
+        QMessageBox.information(self, "完成",
+                                f"已添加 {added} 个本地模型端点。\n"
+                                f"（跳过已存在 / 未勾选的模型）")
 
     # ------------------------------------------------------------ 持久化
     def _save(self):
