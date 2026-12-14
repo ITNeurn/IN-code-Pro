@@ -14,10 +14,10 @@ from PyQt6.QtWidgets import (QDialog, QHBoxLayout, QVBoxLayout, QListWidget,
 
 from .pages import (StoragePage, ThemePage, QualityPage, CodeImportPage,
                     CustomizePage, ApiPage, LocalModelPage, CloudApiPage,
-                    VersionPage, SuperModePage, ExtensionsPage)
+                    VersionPage, SuperModePage, ExtensionsPage, AiTeamPage)
 
 MENU = ["默认存储位置", "主题设置", "翻译质量", "代码导入", "个性化定制",
-        "API接口管理", "本地模型管理", "云端大模型API获取", "扩展管理",
+        "API接口管理", "AI 团队协同", "本地模型管理", "云端大模型API获取", "扩展管理",
         "版本信息", "超能模式"]
 
 
@@ -60,6 +60,7 @@ class SettingsDialog(QDialog):
             CodeImportPage(settings),
             CustomizePage(settings),
             ApiPage(settings),
+            AiTeamPage(settings),
             LocalModelPage(settings),
             CloudApiPage(settings),
             ExtensionsPage(),

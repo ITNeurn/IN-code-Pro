@@ -10,7 +10,8 @@ from .cloud_api_page import CloudApiPage
 from .version_page import VersionPage
 from .super_mode_page import SuperModePage
 from .extensions_page import ExtensionsPage
+from .ai_team_page import AiTeamPage
 
 __all__ = ["StoragePage", "ThemePage", "QualityPage", "CodeImportPage",
            "CustomizePage", "ApiPage", "LocalModelPage", "CloudApiPage",
-           "VersionPage", "SuperModePage", "ExtensionsPage"]
+           "VersionPage", "SuperModePage", "ExtensionsPage", "AiTeamPage"]

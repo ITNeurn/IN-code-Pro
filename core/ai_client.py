@@ -326,6 +326,24 @@ class AIWorker(QThread):
     # ------------------------------------------------------------ 主流程
     def run(self):
         try:
+            # 多 API 协同模式（如果用户在设置中启用）
+            try:
+                from .ai_orchestrator import Orchestrator, load_config
+                cfg = load_config(self.settings)
+                if cfg.enabled and cfg.endpoints:
+                    orch = Orchestrator(cfg)
+                    result = orch.translate(
+                        self.user_content, self.language,
+                        system_prompt(self.language))
+                    if result.get("ok"):
+                        self.finished_ok.emit(parse_ai_reply(result["code"], self.language))
+                    else:
+                        self.finished_ok.emit(AIResult(ok=False, error=result.get("error", "")))
+                    return
+            except Exception:
+                # 协同路径出任何问题都回退到原来的单 API 路径
+                pass
+
             if self.settings.get("model_mode") == "local":
                 raw = self._call_ollama()
             else:
