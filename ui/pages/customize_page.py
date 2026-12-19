@@ -74,6 +74,7 @@ class CustomizePage(QWidget):
         self.cb_lang.addItem("C++", "cpp")
         self.cb_lang.addItem("Java", "java")
         self.cb_lang.addItem("HTML", "html")
+        self.cb_lang.addItem("HarmonyOS ArkTS", "harmony")
         cur_lang = cfg.get("default_lang", "python")
         for i in range(self.cb_lang.count()):
             if self.cb_lang.itemData(i) == cur_lang:

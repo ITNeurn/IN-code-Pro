@@ -82,6 +82,18 @@ LANG_RULES = {
            "不要输出任何 {unx}…{uny} 安装标记（C++ 没有第三方库安装流程）。"
            "自然语言动作词对应：输出→std::cout，输入→std::cin，"
            "循环→for/while，如果→if，定义函数→函数定义。",
+    "harmony": "\n6. 这是鸿蒙（HarmonyOS）ArkTS 代码，使用 ArkUI 声明式开发范式，"
+               "完整可编译。输出必须是一个单文件 .ets 页面源码：\n"
+               "   - 顶部 import 必要模块（如 import {{ router }} from '@ohos.router';）\n"
+               "   - 用 @Entry @Component struct MyPage {{ ... }}\n"
+               "   - build() {{ Column() {{ Text('...') Button('...').onClick(() => {{ ... }}) }} }}\n"
+               "   - 状态变量用 @State count: number = 0；列表用 ForEach(arr, (item)=>...)\n"
+               "   - 输出/显示 → Text('...')；按钮/点击 → Button('...').onClick(()=>...)\n"
+               "   - 循环 → ForEach；条件 → if(...) {{ ... }}\n"
+               "   - 输入 → TextInput({{ placeholder: '...' }})\n"
+               "   - 不要输出 build-profile.json5 / module.json5 / EntryAbility.ets 等工程模板文件，\n"
+               "     只输出业务页面代码本身；项目骨架由软件自动生成。\n"
+               "   - 不要输出 {unx}…{uny} 安装标记。",
 }
 
 

@@ -27,8 +27,10 @@ from pathlib import Path
 PROJECT_EXT = ".incode"
 
 # 支持的语言与源码扩展名映射
-LANG_EXT = {"python": ".py", "c": ".c", "cpp": ".cpp", "java": ".java", "h5": ".html"}
-LANG_NAMES = {"python": "Python", "c": "C", "cpp": "C++", "java": "Java", "h5": "H5"}
+LANG_EXT = {"python": ".py", "c": ".c", "cpp": ".cpp", "java": ".java", "h5": ".html",
+            "harmony": ".ets"}
+LANG_NAMES = {"python": "Python", "c": "C", "cpp": "C++", "java": "Java", "h5": "H5",
+              "harmony": "HarmonyOS ArkTS"}
 # 反向：源码扩展名 → 语言（用于直接打开 .py/.c/.cpp/.java/.html）
 EXT_LANG = {v: k for k, v in LANG_EXT.items()}
 # 可直接打开的源码扩展名（双击/菜单打开）

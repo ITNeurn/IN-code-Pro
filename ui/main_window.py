@@ -24,6 +24,8 @@ from core.compiler import RunWorker
 from core.library_installer import LibraryInstallWorker
 from core.exporter import export_source, export_exe
 from core.android_exporter import ApkBuildWorker, wsl_installed, install_wsl
+from core.harmony_exporter import (detect_harmony_env, generate_stage_project,
+                                   HarmonyBuildWorker)
 from .ai_mode import AIModePage
 from .traditional_mode import TraditionalModePage
 from .settings_dialog import SettingsDialog
@@ -214,7 +216,7 @@ class MainWindow(QMainWindow):
 
         # 编程语言切换
         self.lang_combo = QComboBox()
-        self.lang_combo.addItems(["Python", "C", "C++", "Java", "H5"])
+        self.lang_combo.addItems(["Python", "C", "C++", "Java", "H5", "HarmonyOS"])
         self.lang_combo.currentIndexChanged.connect(self._on_lang_changed)
         bar.addWidget(self.lang_combo)
 
@@ -225,6 +227,8 @@ class MainWindow(QMainWindow):
         em.addAction("打包为 exe…", self._export_exe)
         em.addAction("打包为 dll…", self._export_dll)
         em.addAction("打包为 APK…", self._export_apk)
+        em.addAction("生成鸿蒙项目…", self._export_harmony_project)
+        em.addAction("构建鸿蒙 .hap…", self._build_harmony_hap)
         self.btn_export.setMenu(em)
         bar.addWidget(self.btn_export)
 
@@ -489,10 +493,10 @@ class MainWindow(QMainWindow):
 
     # ================================================================ 语言
     def _current_lang(self) -> str:
-        return ["python", "c", "cpp", "java", "h5"][self.lang_combo.currentIndex()]
+        return ["python", "c", "cpp", "java", "h5", "harmony"][self.lang_combo.currentIndex()]
 
     def _on_lang_changed(self, idx):
-        lang = ["python", "c", "cpp", "java", "h5"][idx]
+        lang = ["python", "c", "cpp", "java", "h5", "harmony"][idx]
         self._sync_language(lang)
         if lang == "java":
             self._maybe_setup_java()
@@ -720,6 +724,69 @@ class MainWindow(QMainWindow):
         self._apk_worker.error.connect(
             lambda m: QMessageBox.critical(self, "APK 打包失败", m))
         self._apk_worker.start()
+
+    # ================================================================ 鸿蒙导出
+    def _get_current_harmony_code(self) -> str:
+        """从当前页面取 ArkTS 代码（要求语言为 harmony）。"""
+        self._collect_project()
+        if self.project.language != "harmony":
+            QMessageBox.information(self, "提示",
+                                    "请先把编程语言切换为 HarmonyOS，让 AI 生成 ArkTS 代码")
+            return ""
+        code = self.project.generated_code
+        if not code.strip():
+            QMessageBox.information(self, "提示", "当前没有可导出的 ArkTS 代码")
+            return ""
+        return code
+
+    def _export_harmony_project(self):
+        """生成鸿蒙 stage 模型项目骨架（不构建 .hap）。"""
+        code = self._get_current_harmony_code()
+        if not code:
+            return
+        out_dir = QFileDialog.getExistingDirectory(self, "选择鸿蒙项目输出目录")
+        if not out_dir:
+            return
+        proj = generate_stage_project(Path(out_dir), code, app_name="IN-code 鸿蒙应用")
+        QMessageBox.information(
+            self, "鸿蒙项目已生成",
+            f"项目骨架已生成到：\n{proj}\n\n"
+            f"下一步：用 DevEco Studio 打开该目录，或继续点「构建鸿蒙 .hap…」")
+
+    def _build_harmony_hap(self):
+        """检测环境 → 生成项目 → hvigorw assembleHap。"""
+        code = self._get_current_harmony_code()
+        if not code:
+            return
+
+        ready, notes, deveco_path = detect_harmony_env()
+        if not ready:
+            QMessageBox.warning(
+                self, "鸿蒙开发环境未就绪",
+                f"当前环境检测结果：\n{notes}\n\n"
+                f"请先安装 DevEco Studio（含 HarmonyOS SDK），"
+                f"然后重新执行此操作。")
+            return
+
+        out_dir = QFileDialog.getExistingDirectory(self, "选择鸿蒙项目输出目录")
+        if not out_dir:
+            return
+        proj = generate_stage_project(Path(out_dir), code, app_name="IN-code 鸿蒙应用")
+
+        self.terminal_dock.show()
+        self.terminal.append_line(f"[鸿蒙] 环境就绪：\n{notes}")
+        self.terminal.append_line(f"[鸿蒙] 项目目录：{proj}")
+        self.terminal.append_line("[鸿蒙] 开始构建 .hap（hvigorw assembleHap）…")
+
+        self._harmony_worker = HarmonyBuildWorker(proj, deveco_path, self)
+        self._harmony_worker.progress.connect(
+            lambda s: self.terminal.append_line(f"[鸿蒙] {s}"))
+        self._harmony_worker.log.connect(self.terminal.append_line)
+        self._harmony_worker.finished_ok.connect(
+            lambda p: QMessageBox.information(self, "构建成功", f".hap 已生成：\n{p}"))
+        self._harmony_worker.failed.connect(
+            lambda m: QMessageBox.critical(self, "构建失败", m))
+        self._harmony_worker.start()
 
     # ================================================================ 运行（编译流程）
     def _run(self):
