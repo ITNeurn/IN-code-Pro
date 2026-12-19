@@ -91,6 +91,37 @@ QMessageBox { background: #1e1f24; }
 QRadioButton { color: #e8eaed; }
 QDockWidget { color: #e8eaed; }
 
+/* QCheckBox：深色主题下默认 indicator 几乎看不见，统一改成自定义方框 */
+QCheckBox { color: #e8eaed; spacing: 8px; background: transparent; }
+QCheckBox::indicator {
+    width: 16px; height: 16px;
+    border: 2px solid #5a6068; border-radius: 4px;
+    background: #16171c;
+}
+QCheckBox::indicator:hover { border-color: #1abc9c; }
+QCheckBox::indicator:checked {
+    border-color: #1abc9c; background: #1abc9c;
+    image: none;
+}
+/* 用 unicode 对勾模拟选中状态（不依赖 image） */
+QCheckBox::indicator:checked {
+    border-color: #1abc9c; background: #1abc9c;
+}
+QCheckBox::indicator:disabled { border-color: #3a3d44; background: #1a1c20; }
+QCheckBox:disabled { color: #6b7078; }
+
+/* QSpinBox：补一下样式，跟 QLineEdit 对齐 */
+QSpinBox {
+    background: #16171c; color: #e8eaed; border: 1px solid #2c2e33;
+    border-radius: 6px; padding: 4px 8px;
+}
+QSpinBox:focus { border-color: #1abc9c; }
+QSpinBox::up-button, QSpinBox::down-button {
+    background: #2c2e33; border: none; width: 18px;
+}
+QSpinBox::up-button:hover, QSpinBox::down-button:hover { background: #3a3d44; }
+QSpinBox:disabled { color: #6b7078; background: #1a1c20; }
+
 /* ---------------- 华为风格设置卡片（主题设置页） */
 QFrame[hcard="true"] {
     background: qlineargradient(x1:0, y1:0, x2:1, y2:1,

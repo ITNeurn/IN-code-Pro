@@ -141,7 +141,8 @@ class AiTeamPage(QWidget):
         title.setStyleSheet("font-size: 20px; font-weight: 600; color: #e8eaed;")
         lay.addWidget(title)
 
-        desc = QLabel("配置多个 AI API，让它们协调工作、并发执行、故障自动切换")
+        desc = QLabel("配置多个 AI API，让它们协调工作、并发执行、故障自动切换。\n"
+                      "💡 先在下方「API 端点列表」添加模型，再勾选上方开关启用协同。")
         desc.setStyleSheet("color: #888; font-size: 12px;")
         lay.addWidget(desc)
 
@@ -263,7 +264,9 @@ class AiTeamPage(QWidget):
 
     # ------------------------------------------------------------ UI 状态
     def _on_enable_toggled(self, on: bool):
-        for w in (self.cb_mode, self.spin_workers, self.list,
+        """端点列表和增删改按钮永远可点（用户需要先配置才能启用）；
+        运行时参数（工作模式 / 并发数 / 频率限制）跟随启用开关。"""
+        for w in (self.cb_mode, self.spin_workers,
                   self.spin_rpm, self.spin_token, self.spin_rounds):
             w.setEnabled(on)
 
