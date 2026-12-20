@@ -471,6 +471,9 @@ class AIWorker(QThread):
         if not api_key:
             raise RuntimeError("尚未配置云端 API 密钥，请到 设置 → API接口管理 中填写")
         base = self.settings.get("api_base", "https://api.deepseek.com").rstrip("/")
+        # 显式传 max_tokens：DeepSeek 默认 4096，长 HTML/项目代码会被截断
+        # 自动检测：H5 / harmony 这种长输出语言用 8192，其它用 4096
+        max_tokens = 8192 if self.language in ("h5", "harmony") else 4096
         resp = requests.post(
             f"{base}/chat/completions",
             headers={"Authorization": f"Bearer {api_key}"},
@@ -482,13 +485,44 @@ class AIWorker(QThread):
                     {"role": "user", "content": self.user_content},
                 ],
                 "temperature": 0.2,
+                "max_tokens": max_tokens,
                 "reasoning_effort": _reasoning_effort(self.settings),
                 "stream": False,
             },
-            timeout=120,
+            timeout=180,
         )
         resp.raise_for_status()
-        return resp.json()["choices"][0]["message"]["content"]
+        data = resp.json()
+        content = data["choices"][0]["message"]["content"]
+        finish = data["choices"][0].get("finish_reason", "")
+
+        # 检测输出被长度截断，自动追加"继续"请求拼接剩余内容
+        if finish == "length":
+            try:
+                resp2 = requests.post(
+                    f"{base}/chat/completions",
+                    headers={"Authorization": f"Bearer {api_key}"},
+                    json={
+                        "model": self.settings.get("cloud_model", "deepseek-chat"),
+                        "messages": [
+                            {"role": "system",
+                             "content": system_prompt(self.language)},
+                            {"role": "user", "content": self.user_content},
+                            {"role": "assistant", "content": content},
+                            {"role": "user", "content": "继续（从被截断的地方接着输出，不要重复已输出的内容）"},
+                        ],
+                        "temperature": 0.2,
+                        "max_tokens": max_tokens,
+                        "stream": False,
+                    },
+                    timeout=180,
+                )
+                resp2.raise_for_status()
+                content += resp2.json()["choices"][0]["message"]["content"]
+            except Exception:
+                pass  # 拼接失败就用已生成的部分
+
+        return content
 
     # ------------------------------------------------------------ 本地模式
     def _call_ollama(self) -> str:
