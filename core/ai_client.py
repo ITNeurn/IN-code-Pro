@@ -278,11 +278,51 @@ def _filter_packages(packages: list[str], code: str) -> list[str]:
     return out
 
 
+def _unwrap_json_code(text: str) -> str:
+    """AI 偶尔会返回 {"action":"final","code":"..."} 这种 JSON 包裹格式，
+    甚至因为输出被截断导致 JSON 不完整。
+
+    本函数检测这种情况，尽量还原真正的代码：
+      1. 完整 JSON：json.loads 成功 → 取 code 字段
+      2. 截断 JSON：以 {"...","code":" 开头，code 字段被截断
+         → 截取 code 之后到末尾的内容，把 \\n 还原成换行、\" 还原成引号
+      3. 不匹配 → 原样返回
+    """
+    t = text.strip()
+    if not t.startswith("{"):
+        return t
+
+    # 完整 JSON 尝试
+    try:
+        import json
+        data = json.loads(t)
+        if isinstance(data, dict) and "code" in data and isinstance(data["code"], str):
+            return data["code"]
+    except Exception:
+        pass
+
+    # 截断 JSON：检测 {"xxx":"...","code":" 这种开头
+    m = re.match(r'^\s*\{\s*"(?:action|type|status|result)"\s*:\s*"[^"]*"\s*,\s*"code"\s*:\s*"', t)
+    if not m:
+        return t
+
+    # 从 code 字段开始，截取到末尾（去掉最后的 " 或 "}）
+    body = t[m.end():]
+    # 去掉末尾的 "}} 或 "} 或 "（如果有）
+    body = re.sub(r'"?\s*\}?\s*\}?\s*$', '', body)
+    # 反转 JSON 字符串转义
+    body = body.replace('\\n', '\n').replace('\\"', '"').replace('\\\\', '\\').replace("\\'", "'")
+    return body
+
+
 def parse_ai_reply(text: str, lang: str) -> AIResult:
     """把模型原始回复解析成 AIResult（理解故障 / 库请求 / 命令请求 / 正常代码）。"""
     text = text.strip()
     # DeepSeek-R1 系列会先输出 <think>…</think> 推理过程，剥离掉
     text = re.sub(r"<think>[\s\S]*?</think>", "", text).strip()
+
+    # 0) AI 偶尔返回 JSON 包裹的代码（{"action":"final","code":"..."}），解包还原
+    text = _unwrap_json_code(text)
 
     # 0) 提取 {CMD}...{CMD} 系统命令（AI 高权限模式）
     commands: list[str] = []
