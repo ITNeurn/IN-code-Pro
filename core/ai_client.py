@@ -496,8 +496,21 @@ class AIWorker(QThread):
         content = data["choices"][0]["message"]["content"]
         finish = data["choices"][0].get("finish_reason", "")
 
-        # 检测输出被长度截断，自动追加"继续"请求拼接剩余内容
-        if finish == "length":
+        # 检测输出被长度截断，自动多轮续传（最多 3 轮）
+        # 放宽判断：finish_reason 为 length / 空 / 或内容缺少 </html> </script> 都算截断
+        def _looks_truncated(text: str) -> bool:
+            low = text.lower()
+            if "</html>" not in low:
+                return True
+            if "<script" in low and "</script>" not in low:
+                return True
+            return False
+
+        max_rounds = 3
+        for round_no in range(max_rounds):
+            if finish not in ("length", "") and not _looks_truncated(content):
+                break
+            # 已经续过一轮还是被截断，再续
             try:
                 resp2 = requests.post(
                     f"{base}/chat/completions",
@@ -509,7 +522,10 @@ class AIWorker(QThread):
                              "content": system_prompt(self.language)},
                             {"role": "user", "content": self.user_content},
                             {"role": "assistant", "content": content},
-                            {"role": "user", "content": "继续（从被截断的地方接着输出，不要重复已输出的内容）"},
+                            {"role": "user", "content":
+                             "你的上一次输出被截断了（代码不完整，缺少 </script></body></html>）。"
+                             "请从被截断的地方接着输出剩余代码，不要重复已输出的内容，"
+                             "直接续接代码片段，不要任何解释或前后缀。"},
                         ],
                         "temperature": 0.2,
                         "max_tokens": max_tokens,
@@ -518,9 +534,14 @@ class AIWorker(QThread):
                     timeout=180,
                 )
                 resp2.raise_for_status()
-                content += resp2.json()["choices"][0]["message"]["content"]
+                d2 = resp2.json()
+                chunk = d2["choices"][0]["message"]["content"]
+                finish = d2["choices"][0].get("finish_reason", "")
+                if not chunk.strip():
+                    break
+                content += chunk
             except Exception:
-                pass  # 拼接失败就用已生成的部分
+                break  # 续传失败就用已生成的部分
 
         return content
 

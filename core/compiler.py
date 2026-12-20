@@ -282,6 +282,20 @@ class RunWorker(QThread):
 
         # 用 utf-8-sig 写入（带 BOM），Edge/IE 即使没识别到 meta 也能正确解码中文
         page.write_text(code, encoding="utf-8-sig")
+
+        # 兜底：如果 AI 输出被截断（缺少闭合标签），自动补上，避免浏览器白屏
+        low = code.lower()
+        closing = []
+        if "<script" in low and "</script>" not in low:
+            closing.append("</script>")
+        if "<body" in low and "</body>" not in low:
+            closing.append("</body>")
+        if "<html" in low and "</html>" not in low:
+            closing.append("</html>")
+        if closing:
+            with open(page, "a", encoding="utf-8") as f:
+                f.write("\n" + "\n".join(closing))
+
         webbrowser.open(page.as_uri())
         self.output.emit(f"已在默认浏览器中打开：{page}\n")
         self.line_changed.emit(-1)
