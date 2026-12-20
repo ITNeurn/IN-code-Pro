@@ -14,6 +14,7 @@
   - C / C++：暂不支持逐行高亮（需要调试器支持），仅展示编译与运行输出。
 """
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -259,7 +260,28 @@ class RunWorker(QThread):
         import webbrowser
         self._h5_dir.mkdir(parents=True, exist_ok=True)
         page = self._h5_dir / self._h5_name
-        page.write_text(self.code, encoding="utf-8")
+
+        # 自动补 charset 声明：AI 生成的 HTML 经常漏写 <meta charset>，
+        # 浏览器会按系统默认编码（GBK）解析导致中文乱码 / JS 报错
+        code = self.code
+        low = code.lower()
+        if "<meta charset" not in low and 'charset=' not in low:
+            # 在 <head> 后或 <html> 后插入 meta
+            if "<head>" in low:
+                code = re.sub(r"(<head>)",
+                              r'\1\n<meta charset="utf-8">',
+                              code, count=1, flags=re.IGNORECASE)
+            elif "<html>" in low:
+                code = re.sub(r"(<html>)",
+                              r'\1\n<head><meta charset="utf-8"></head>',
+                              code, count=1, flags=re.IGNORECASE)
+            elif code.lstrip().lower().startswith("<!doctype"):
+                # 没 head 也没 html，在开头补上
+                code = code.lstrip()
+                code = '<!DOCTYPE html>\n<html>\n<head>\n<meta charset="utf-8">\n</head>\n<body>\n' + code + '\n</body>\n</html>'
+
+        # 用 utf-8-sig 写入（带 BOM），Edge/IE 即使没识别到 meta 也能正确解码中文
+        page.write_text(code, encoding="utf-8-sig")
         webbrowser.open(page.as_uri())
         self.output.emit(f"已在默认浏览器中打开：{page}\n")
         self.line_changed.emit(-1)

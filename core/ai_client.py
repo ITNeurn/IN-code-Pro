@@ -66,9 +66,13 @@ LANG_RULES = {
     "java": "\n6. Java 代码必须只包含一个 public class Main，"
             "入口为 public static void main(String[] args)；不要输出 package 语句；"
             "不要使用第三方库（{unx}…{uny} 协议仅对 Python 有效）。",
-    "h5": "\n6. H5 代码必须是一个完整独立的 HTML 文件：以 <!DOCTYPE html> 开头，"
-          "CSS 写在 <style> 中、JavaScript 写在 <script> 中，全部内联，"
-          "不引用任何外部文件，保存后可直接用浏览器打开运行。",
+    "h5": "\n6. H5 代码必须是一个完整独立的 HTML 文件：\n"
+          "   - 以 <!DOCTYPE html> 开头，包含 <html> <head> <body> 完整结构\n"
+          "   - <head> 中必须有 <meta charset=\"utf-8\"> 和 <title>页面标题</title>\n"
+          "   - CSS 写在 <style> 中、JavaScript 写在 <script> 中，全部内联\n"
+          "   - 不引用任何外部文件（CDN 链接允许，但要在注释里说明）\n"
+          "   - 保存后可直接用浏览器打开运行\n"
+          "   - 中文文案直接用中文字符串，不要用 unicode 转义",
     "python": "",
     "c": "\n6. 这是 C 语言代码：必须包含所需的标准头文件（如 #include <stdio.h>）"
          "与 int main(void) 或 int main() 入口；输出用 printf、输入用 scanf；"
