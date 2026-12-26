@@ -11,7 +11,7 @@ import os
 import webbrowser
 from pathlib import Path
 
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import Qt, QThread, pyqtSignal
 from PyQt6.QtWidgets import (QMainWindow, QWidget, QHBoxLayout, QVBoxLayout,
                              QPushButton, QComboBox, QStackedWidget, QMenu,
                              QFileDialog, QMessageBox, QInputDialog, QDialog,
@@ -106,6 +106,23 @@ class ModelDialog(QDialog):
 
 
 # ================================================================ 主窗口
+class PycdcDownloadWorker(QThread):
+    """后台下载 pycdc.exe，避免阻塞界面。"""
+
+    progress = pyqtSignal(int, int, str)   # 已下载, 总大小, 提示文本
+    done = pyqtSignal(str)                 # 安装路径
+    failed = pyqtSignal(str)
+
+    def run(self):
+        try:
+            from core.decompiler import download_pycdc
+            path = download_pycdc(
+                progress_cb=lambda d, t, m="": self.progress.emit(d, t, m))
+            self.done.emit(str(path))
+        except Exception as e:
+            self.failed.emit(str(e))
+
+
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
@@ -413,22 +430,60 @@ class MainWindow(QMainWindow):
 
     # ================================================================ 反编译
     def _open_pycdc_dir(self):
-        """打开 pycdc 存放目录，用户把 pycdc.exe 放进去即可获得接近原始的源码还原。"""
-        d = Path.home() / ".incode_pro" / "tools" / "pycdc"
-        d.mkdir(parents=True, exist_ok=True)
-        from core.decompiler import pycdc_available
-        state = "已检测到 pycdc" if pycdc_available() else "当前未检测到 pycdc"
-        QMessageBox.information(
+        """pycdc 管理：未安装时可一键下载，已安装时可查看目录。"""
+        from core.decompiler import pycdc_available, pycdc_dir
+        d = pycdc_dir()
+        if pycdc_available():
+            QMessageBox.information(
+                self, "pycdc 反编译器",
+                f"已启用 pycdc。\n\n目录：{d}\n\n"
+                "之后的 .pyc 反编译会自动使用 pycdc，输出接近原始的 Python 源码。")
+            try:
+                os.startfile(str(d))
+            except Exception:
+                pass
+            return
+
+        ret = QMessageBox.question(
             self, "pycdc 反编译器",
-            f"{state}。\n\n"
-            f"目录：{d}\n\n"
-            f"把 pycdc.exe 放到该目录后重启软件，\n"
-            f"反编译结果会升级为「接近原始的 Python 源码」；\n"
-            f"没有 pycdc 时使用内置字节码还原（任何版本都能用）。")
-        try:
-            os.startfile(str(d))
-        except Exception:
-            pass
+            "当前未检测到 pycdc。\n\n"
+            "pycdc（Decompyle++）能把 .pyc 还原成接近原始的 Python 源码，"
+            "比内置字节码还原更易读。\n\n"
+            "是否现在自动下载安装？（约 3.6 MB，来自开源项目 "
+            f"{'extremecoders-re/decompyle-builds'}）",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
+        if ret != QMessageBox.StandardButton.Yes:
+            try:
+                os.startfile(str(d))
+            except Exception:
+                pass
+            return
+
+        self.terminal_dock.show()
+        self.terminal.append("[pycdc] 开始下载…")
+        self._pycdc_worker = PycdcDownloadWorker(self)
+        self._pycdc_worker.progress.connect(self._on_pycdc_progress)
+        self._pycdc_worker.done.connect(self._on_pycdc_done)
+        self._pycdc_worker.failed.connect(self._on_pycdc_failed)
+        self._pycdc_worker.start()
+
+    def _on_pycdc_progress(self, done: int, total: int, msg: str):
+        if msg:
+            self.terminal.append(f"[pycdc] {msg}")
+        elif total > 0:
+            pct = done * 100 // total
+            if pct % 20 == 0:
+                self.terminal.append(f"[pycdc] 下载中 {pct}%")
+
+    def _on_pycdc_done(self, path: str):
+        self.terminal.append(f"[pycdc] 安装完成：{path}")
+        QMessageBox.information(
+            self, "安装成功",
+            "pycdc 已安装并启用。\n\n现在反编译 .pyc 会输出接近原始的 Python 源码。")
+
+    def _on_pycdc_failed(self, err: str):
+        self.terminal.append(f"[pycdc] 安装失败：{err}")
+        QMessageBox.warning(self, "安装失败", err)
 
     def _unpack_pick(self):
         """选择 exe / asar 进行解包。"""

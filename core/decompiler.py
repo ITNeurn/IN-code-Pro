@@ -74,8 +74,91 @@ def find_pycdc() -> Path | None:
     return Path(found) if found else None
 
 
+def pycdc_dir() -> Path:
+    """pycdc 存放目录。"""
+    d = Path.home() / ".incode_pro" / "tools" / "pycdc"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
 def pycdc_available() -> bool:
     return find_pycdc() is not None
+
+
+# pycdc 的公开构建仓库（Decompyle++ 官方源码的 Windows 构建）
+PYCDC_REPO = "extremecoders-re/decompyle-builds"
+
+
+def download_pycdc(progress_cb=None) -> Path:
+    """从 GitHub 自动下载 pycdc.exe 到工具目录。
+
+    progress_cb(downloaded_bytes, total_bytes) 可用于显示进度。
+    返回 pycdc.exe 路径。
+    """
+    import json
+    import urllib.request
+
+    def _log(msg: str):
+        if progress_cb:
+            try:
+                progress_cb(0, 0, msg)
+            except TypeError:
+                pass
+
+    # 1) 解析最新 release 里的 pycdc.exe 下载地址
+    url = None
+    _log("查询 pycdc 最新版本…")
+    try:
+        req = urllib.request.Request(
+            f"https://api.github.com/repos/{PYCDC_REPO}/releases/latest",
+            headers={"User-Agent": "IN-code-Pro",
+                     "Accept": "application/vnd.github+json"})
+        with urllib.request.urlopen(req, timeout=30) as r:
+            data = json.loads(r.read().decode("utf-8"))
+        for asset in data.get("assets", []):
+            if asset.get("name") == "pycdc.exe":
+                url = asset.get("browser_download_url")
+                break
+    except Exception as e:
+        _log(f"查询失败：{e}")
+    if not url:
+        raise RuntimeError(
+            "无法获取 pycdc 下载地址（网络异常或 GitHub 限流）。\n"
+            f"可手动下载：https://github.com/{PYCDC_REPO}/releases 里的 pycdc.exe，\n"
+            f"放到 {pycdc_dir()} 后重启软件。")
+
+    # 2) 下载
+    target = pycdc_dir() / "pycdc.exe"
+    tmp = target.with_suffix(".part")
+    _log("开始下载 pycdc.exe …")
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "IN-code-Pro"})
+        with urllib.request.urlopen(req, timeout=180) as resp, open(tmp, "wb") as f:
+            total = int(resp.headers.get("Content-Length", 0) or 0)
+            done = 0
+            while True:
+                chunk = resp.read(64 * 1024)
+                if not chunk:
+                    break
+                f.write(chunk)
+                done += len(chunk)
+                if progress_cb:
+                    try:
+                        progress_cb(done, total, "")
+                    except Exception:
+                        pass
+        tmp.replace(target)
+    except Exception as e:
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise RuntimeError(f"下载失败：{e}") from e
+
+    if target.stat().st_size < 500_000:
+        raise RuntimeError("下载的文件异常（体积过小），可能被网络拦截，请稍后重试。")
+    _log(f"下载完成：{target}")
+    return target
 
 
 # ---------------------------------------------------------------- PYZ 解包
