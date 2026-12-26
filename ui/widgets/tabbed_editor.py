@@ -63,6 +63,14 @@ class TabbedEditor(QWidget):
         self._paths[idx] = str(Path(path).resolve())
         self.tabs.setCurrentIndex(idx)
 
+    def add_text_tab(self, text: str, title: str, lang: str = "text"):
+        """把一段内存文本开成新标签（不关联磁盘文件，用于反编译结果）。"""
+        editor = CodeEditor(lang)
+        editor.setPlainText(text)
+        idx = self.tabs.addTab(editor, title)
+        self.tabs.setCurrentIndex(idx)
+        return editor
+
     def current_path(self) -> str | None:
         idx = self.tabs.currentIndex()
         return self._paths.get(idx)

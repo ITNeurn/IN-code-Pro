@@ -25,6 +25,9 @@ class TraditionalModePage(QWidget):
     edit_api = pyqtSignal()
     model_changed = pyqtSignal(str)
     insert_to_editor = pyqtSignal(str)
+    file_opened = pyqtSignal(str)              # 文件树里打开了某个文件
+    decompile_requested = pyqtSignal(str)      # 反编译单个 .pyc
+    decompile_dir_requested = pyqtSignal(str)  # 反编译整个目录
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -43,7 +46,9 @@ class TraditionalModePage(QWidget):
         tree_lay.setContentsMargins(4, 4, 4, 4)
         tree_lay.setSpacing(0)
         self.file_tree = FileTreePanel()
-        self.file_tree.file_opened.connect(self._open_file)
+        self.file_tree.file_opened.connect(self._on_tree_file_opened)
+        self.file_tree.decompile_requested.connect(self.decompile_requested.emit)
+        self.file_tree.decompile_dir_requested.connect(self.decompile_dir_requested.emit)
         tree_lay.addWidget(self.file_tree)
         splitter.addWidget(self._tree_panel)
 
@@ -101,8 +106,43 @@ class TraditionalModePage(QWidget):
         self.model_combo.currentTextChanged.connect(self.model_changed.emit)
 
     # ---------------------------------------------------------------- 文件树
+    def _on_tree_file_opened(self, path: str):
+        """文件树点击：.pyc 自动反编译后打开，其它按文本打开。"""
+        self.open_path(path)
+        self.file_opened.emit(path)
+
     def _open_file(self, path: str):
         self.tabs.open_file(path)
+
+    def open_path(self, path: str):
+        """打开任意文件到编辑器标签：.pyc 反编译、二进制给提示、文本原样。"""
+        from pathlib import Path as _P
+        p = _P(path)
+        if p.suffix.lower() == ".pyc":
+            from core.decompiler import decompile_pyc
+            res = decompile_pyc(p)
+            title = p.stem + ".py(反编译)"
+            self.open_text_tab(res.text, title, "python")
+            return
+        if p.suffix.lower() in {".pyd", ".dll", ".so", ".dylib", ".exe", ".bin"}:
+            from core.decompiler import decompile_file
+            res = decompile_file(p)
+            self.open_text_tab(res.text, p.name + "(说明)", "text")
+            return
+        if p.is_file():
+            self.tabs.open_file(str(p))
+
+    def open_text_tab(self, text: str, title: str, lang: str = "text"):
+        """把任意文本内容开成一个新标签（已存在同名标签则覆盖内容）。"""
+        # 同名标签直接复用
+        for i in range(self.tabs.tabs.count()):
+            if self.tabs.tabs.tabText(i) == title:
+                self.tabs.tabs.setCurrentIndex(i)
+                w = self.tabs.tabs.widget(i)
+                if hasattr(w, "setPlainText"):
+                    w.setPlainText(text)
+                return
+        self.tabs.add_text_tab(text, title, lang)
 
     def set_project_root(self, path: str):
         self.file_tree.set_root(path)
@@ -134,10 +174,13 @@ class TraditionalModePage(QWidget):
         self.model_combo.blockSignals(False)
 
     def set_code(self, code: str):
-        """兼容旧接口：把代码塞到当前标签。"""
+        """兼容旧接口：把代码塞到当前标签；没有任何标签时自动新建一个，
+        避免「点了没反应」（此前没有标签时直接什么都不做）。"""
         w = self.tabs.tabs.currentWidget()
         if hasattr(w, "setPlainText"):
             w.setPlainText(code)
+            return
+        self.tabs.add_text_tab(code, "未命名", "text")
 
     def code(self) -> str:
         return self.tabs.current_code()

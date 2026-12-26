@@ -7,6 +7,7 @@
 - 中部：QStackedWidget 承载 AI 模式页 / 传统模式页，一键互相切换。
 - 底部：共享终端停靠面板（显示程序运行输出日志）。
 """
+import os
 import webbrowser
 from pathlib import Path
 
@@ -172,6 +173,11 @@ class MainWindow(QMainWindow):
         self.trad_page.model_changed.connect(
             lambda m: self.settings.set("local_model", m))
         self.trad_page.insert_to_editor.connect(self._on_insert_ai_code)
+        # 文件树的反编译入口
+        self.trad_page.decompile_requested.connect(self._decompile_file)
+        self.trad_page.decompile_dir_requested.connect(self._decompile_dir)
+        # 文件树打开文件：状态栏提示 + 语言跟随
+        self.trad_page.file_opened.connect(self._on_tree_file_opened)
 
         self._sync_language(self.project.language)
 
@@ -208,6 +214,10 @@ class MainWindow(QMainWindow):
         m.addAction("打开…", self._file_open)
         m.addAction("保存", self._file_save)
         m.addAction("另存为…", lambda: self._file_save(save_as=True))
+        m.addSeparator()
+        m.addAction("反编译 .pyc…", self._decompile_file_pick)
+        m.addAction("反编译整个目录…", self._decompile_dir_pick)
+        m.addAction("打开 pycdc 工具目录", self._open_pycdc_dir)
         self.btn_file.setMenu(m)
         bar.addWidget(self.btn_file)
 
@@ -372,36 +382,97 @@ class MainWindow(QMainWindow):
         self.ai_page.set_description("")
         self.ai_page.set_code("")
         self.trad_page.set_code("")
-        # 文件树指向解包目录
+        # 文件树指向解包目录（点击/双击文件由 TraditionalModePage.open_path 处理：
+        # .pyc 自动反编译、二进制给说明、文本原样打开）
         try:
             self.trad_page.file_tree.set_root(out_dir)
-            # 双击文件树项时回填代码区
-            try:
-                self.trad_page.file_tree.file_opened.disconnect()
-            except (TypeError, RuntimeError):
-                pass
-            self.trad_page.file_tree.file_opened.connect(self._on_extracted_file_opened)
         except Exception:
             pass
         # 强制切到传统模式（用户要看文件树）
         self.stack.setCurrentWidget(self.trad_page)
         self.btn_mode.setText("进入AI模式")
         self._update_title()
+        self.terminal.append(
+            "[exe 解包] 提示：右键目录选「反编译此目录」可一次性还原全部 .pyc（含 PYZ 内模块）")
         return True
 
-    def _on_extracted_file_opened(self, file_path: str):
-        """用户双击解包目录里的文件，把内容塞进传统模式代码区（.pyc 是二进制，只显示前几字节）。"""
-        p = Path(file_path)
+    # ================================================================ 反编译
+    def _open_pycdc_dir(self):
+        """打开 pycdc 存放目录，用户把 pycdc.exe 放进去即可获得接近原始的源码还原。"""
+        d = Path.home() / ".incode_pro" / "tools" / "pycdc"
+        d.mkdir(parents=True, exist_ok=True)
+        from core.decompiler import pycdc_available
+        state = "已检测到 pycdc" if pycdc_available() else "当前未检测到 pycdc"
+        QMessageBox.information(
+            self, "pycdc 反编译器",
+            f"{state}。\n\n"
+            f"目录：{d}\n\n"
+            f"把 pycdc.exe 放到该目录后重启软件，\n"
+            f"反编译结果会升级为「接近原始的 Python 源码」；\n"
+            f"没有 pycdc 时使用内置字节码还原（任何版本都能用）。")
         try:
-            data = p.read_bytes()
-            # 尝试当文本读（.py / .json / .txt / .pyc 都按 utf-8 试试，失败就显示十六进制）
-            try:
-                text = data.decode("utf-8", errors="replace")[:50000]
-            except Exception:
-                text = data[:2000].hex()
-            self.trad_page.set_code(f"# 文件：{p.name}\n# 大小：{len(data)} 字节\n" + "-" * 40 + "\n" + text)
+            os.startfile(str(d))
+        except Exception:
+            pass
+
+    def _decompile_file_pick(self):
+        """从对话框选一个 .pyc 反编译。"""
+        path, _ = QFileDialog.getOpenFileName(
+            self, "选择要反编译的文件", "",
+            "Python 字节码 (*.pyc);;所有文件 (*.*)")
+        if path:
+            self._decompile_file(path)
+
+    def _decompile_dir_pick(self):
+        """从对话框选一个目录批量反编译。"""
+        d = QFileDialog.getExistingDirectory(self, "选择要批量反编译的目录")
+        if d:
+            self._decompile_dir(d)
+
+    def _decompile_file(self, pyc_path: str):
+        """反编译单个 .pyc 并在编辑器中打开结果。"""
+        from core.decompiler import decompile_pyc
+        p = Path(pyc_path)
+        self.terminal_dock.show()
+        self.terminal.append(f"[反编译] {p.name} …")
+        res = decompile_pyc(p)
+        self.trad_page.open_text_tab(res.text, p.stem + ".py(反编译)", "python")
+        self.terminal.append(f"[反编译] 完成（方式：{res.method}"
+                             f"{'，Python ' + res.py_version if res.py_version else ''}）")
+        if not res.ok:
+            self.terminal.append(f"[反编译] 未能还原源码：{res.note}")
+
+    def _decompile_dir(self, dir_path: str):
+        """批量反编译整个目录（解 PYZ + 全部 .pyc），输出到 _decompiled/。"""
+        from core.decompiler import decompile_dir
+        d = Path(dir_path)
+        self.terminal_dock.show()
+        self.terminal.append(f"[反编译] 目录：{d}")
+        try:
+            ok_cnt, fail_cnt, logs = decompile_dir(d)
         except Exception as e:
-            self.terminal.append(f"[exe 解包] 读取 {p.name} 失败：{e}")
+            QMessageBox.critical(self, "反编译失败", str(e))
+            return
+        for line in logs:
+            self.terminal.append(line)
+        out = d / "_decompiled"
+        # 把结果目录挂到文件树，用户可以直接点开看
+        try:
+            self.trad_page.file_tree.set_root(out)
+        except Exception:
+            pass
+        QMessageBox.information(
+            self, "反编译完成",
+            f"成功 {ok_cnt} 个，失败 {fail_cnt} 个。\n\n"
+            f"输出目录：{out}\n"
+            f"文件树已切换到该目录，点击 .py 即可查看还原的源码。")
+
+    def _on_tree_file_opened(self, path: str):
+        """文件树打开文件的旁路处理：只做状态栏提示，打开动作已由页面完成。"""
+        try:
+            self.status_label.setText(f"已打开：{Path(path).name}")
+        except Exception:
+            pass
 
     def _translate_code_to_description(self, code: str, filename: str = ""):
         """后台调用 AI，把代码翻译成结构化中文功能说明，回填到 AI 模式。"""

@@ -19,7 +19,9 @@ from PyQt6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLabel,
 class FileTreePanel(QWidget):
     """文件树侧栏。"""
 
-    file_opened = pyqtSignal(str)   # 打开文件时发出绝对路径
+    file_opened = pyqtSignal(str)          # 打开文件时发出绝对路径
+    decompile_requested = pyqtSignal(str)  # 右键反编译单个文件
+    decompile_dir_requested = pyqtSignal(str)  # 右键反编译整个目录
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -55,6 +57,8 @@ class FileTreePanel(QWidget):
         self.tree.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.tree.customContextMenuRequested.connect(self._context_menu)
         self.tree.doubleClicked.connect(self._on_double_click)
+        # 单击也能打开（用户最直接的预期），双击同样有效
+        self.tree.clicked.connect(self._on_clicked)
 
         # 只显示第一列（文件名）
         for i in range(1, 4):
@@ -75,6 +79,12 @@ class FileTreePanel(QWidget):
             self.set_root(d)
 
     # ---------------------------------------------------------------- 交互
+    def _on_clicked(self, index):
+        """单击：文件直接打开到编辑器。"""
+        path = Path(self.model.filePath(index))
+        if path.is_file():
+            self.file_opened.emit(str(path))
+
     def _on_double_click(self, index):
         path = Path(self.model.filePath(index))
         if path.is_file():
@@ -85,15 +95,35 @@ class FileTreePanel(QWidget):
         menu = QMenu(self)
 
         if not index.isValid():
-            # 空白处：新建
+            # 空白处：新建 + 反编译整个目录
             a_new_file = QAction("新建文件", self)
             a_new_file.triggered.connect(lambda: self._new_file(self._root))
             menu.addAction(a_new_file)
             a_new_dir = QAction("新建文件夹", self)
             a_new_dir.triggered.connect(lambda: self._new_dir(self._root))
             menu.addAction(a_new_dir)
+            if self._root:
+                menu.addSeparator()
+                a_dd = QAction("反编译整个目录（解 PYZ + 全部 .pyc）", self)
+                a_dd.triggered.connect(
+                    lambda: self.decompile_dir_requested.emit(str(self._root)))
+                menu.addAction(a_dd)
         else:
             path = Path(self.model.filePath(index))
+            a_open = QAction("打开", self)
+            a_open.triggered.connect(lambda: self.file_opened.emit(str(path)))
+            menu.addAction(a_open)
+            if path.is_file() and path.suffix.lower() == ".pyc":
+                a_dc = QAction("反编译此 .pyc", self)
+                a_dc.triggered.connect(
+                    lambda: self.decompile_requested.emit(str(path)))
+                menu.addAction(a_dc)
+            if path.is_dir():
+                a_dd = QAction("反编译此目录（解 PYZ + 全部 .pyc）", self)
+                a_dd.triggered.connect(
+                    lambda: self.decompile_dir_requested.emit(str(path)))
+                menu.addAction(a_dd)
+            menu.addSeparator()
             if path.is_dir():
                 a_nf = QAction("新建文件", self)
                 a_nf.triggered.connect(lambda: self._new_file(path))
