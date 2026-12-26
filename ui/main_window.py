@@ -123,6 +123,56 @@ class PycdcDownloadWorker(QThread):
             self.failed.emit(str(e))
 
 
+class DecompileTargetDialog(QDialog):
+    """选择批量反编译目标的对话框：自动列出可反编译的目录，避免手动翻文件夹。"""
+
+    def __init__(self, candidates: list[tuple[str, str]], parent=None):
+        super().__init__(parent)
+        from PyQt6.QtWidgets import QListWidget, QDialogButtonBox, QLabel
+        self.setWindowTitle("批量反编译")
+        self.resize(620, 380)
+        self._chosen: str | None = None
+
+        lay = QVBoxLayout(self)
+        tip = QLabel("自动识别到以下可反编译的目录（选一个直接开始）：\n"
+                     "提示：也可以选程序安装根目录，会自动进入 _internal 等子目录。")
+        tip.setStyleSheet("color: #888; font-size: 12px;")
+        tip.setWordWrap(True)
+        lay.addWidget(tip)
+
+        self.list = QListWidget()
+        for label, path in candidates:
+            self.list.addItem(f"{label}\n    {path}")
+        self.list.setCurrentRow(0)
+        lay.addWidget(self.list, 1)
+
+        box = QDialogButtonBox()
+        self.btn_browse = box.addButton("浏览其它目录…",
+                                        QDialogButtonBox.ButtonRole.ActionRole)
+        box.addButton("开始反编译", QDialogButtonBox.ButtonRole.AcceptRole)
+        box.addButton("取消", QDialogButtonBox.ButtonRole.RejectRole)
+        self.btn_browse.clicked.connect(self._browse)
+        box.accepted.connect(self.accept)
+        box.rejected.connect(self.reject)
+        lay.addWidget(box)
+
+        self._paths = [p for _label, p in candidates]
+
+    def _browse(self):
+        d = QFileDialog.getExistingDirectory(self, "选择目录（安装根目录也可以）")
+        if d:
+            self._chosen = d
+            self.accept()
+
+    def selected_path(self) -> str | None:
+        if self._chosen:
+            return self._chosen
+        row = self.list.currentRow()
+        if 0 <= row < len(self._paths):
+            return self._paths[row]
+        return None
+
+
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
@@ -234,7 +284,7 @@ class MainWindow(QMainWindow):
         m.addSeparator()
         m.addAction("解包程序（exe / asar）…", self._unpack_pick)
         m.addAction("反编译 .pyc…", self._decompile_file_pick)
-        m.addAction("反编译整个目录…", self._decompile_dir_pick)
+        m.addAction("反编译程序目录（自动识别）…", self._decompile_dir_pick)
         m.addAction("打开 pycdc 工具目录", self._open_pycdc_dir)
         self.btn_file.setMenu(m)
         bar.addWidget(self.btn_file)
@@ -502,10 +552,44 @@ class MainWindow(QMainWindow):
             self._decompile_file(path)
 
     def _decompile_dir_pick(self):
-        """从对话框选一个目录批量反编译。"""
-        d = QFileDialog.getExistingDirectory(self, "选择要批量反编译的目录")
-        if d:
-            self._decompile_dir(d)
+        """自动识别可反编译目录，让用户直接选，不用手动翻文件夹。"""
+        from core.decompiler import list_extract_dirs, count_targets
+
+        candidates: list[tuple[str, str]] = []
+        seen: set[str] = set()
+
+        # 1) 本软件解包过的程序
+        for d in list_extract_dirs():
+            n = count_targets(d)
+            candidates.append((f"已解包程序（{n} 个目标）", str(d)))
+            seen.add(str(d).lower())
+
+        # 2) 当前文件树根目录
+        root = getattr(self.trad_page.file_tree, "_root", None)
+        if root and str(root).lower() not in seen:
+            n = count_targets(root)
+            if n:
+                candidates.append((f"当前文件树（{n} 个目标）", str(root)))
+                seen.add(str(root).lower())
+
+        # 3) 上次使用的目录
+        last = self.settings.get("last_decompile_dir", "")
+        if last and Path(last).is_dir() and last.lower() not in seen:
+            n = count_targets(last)
+            candidates.append((f"上次使用（{n} 个目标）", last))
+            seen.add(last.lower())
+
+        if not candidates:
+            # 没有任何候选就直接让用户选目录（自动定位逻辑会兜底）
+            d = QFileDialog.getExistingDirectory(
+                self, "选择目录（安装根目录也可以，会自动进入 _internal 等子目录）")
+            if d:
+                self._decompile_dir(d)
+            return
+
+        dlg = DecompileTargetDialog(candidates, self)
+        if dlg.exec() and dlg.selected_path():
+            self._decompile_dir(dlg.selected_path())
 
     def _decompile_file(self, pyc_path: str):
         """反编译单个 .pyc 并在编辑器中打开结果。"""
@@ -521,11 +605,17 @@ class MainWindow(QMainWindow):
             self.terminal.append(f"[反编译] 未能还原源码：{res.note}")
 
     def _decompile_dir(self, dir_path: str):
-        """批量反编译整个目录（解 PYZ + 全部 .pyc），输出到 _decompiled/。"""
-        from core.decompiler import decompile_dir
+        """批量反编译整个目录（自动定位 + 解 PYZ + 全部 .pyc），输出到 _decompiled/。"""
+        from core.decompiler import decompile_dir, find_compile_root
         d = Path(dir_path)
+        self.settings.set("last_decompile_dir", str(d))
         self.terminal_dock.show()
         self.terminal.append(f"[反编译] 目录：{d}")
+
+        root, n = find_compile_root(d)
+        if n and root != d:
+            self.terminal.append(f"[反编译] 自动定位到：{root}（{n} 个可反编译目标）")
+
         try:
             ok_cnt, fail_cnt, logs = decompile_dir(d)
         except Exception as e:
@@ -533,12 +623,18 @@ class MainWindow(QMainWindow):
             return
         for line in logs:
             self.terminal.append(line)
-        out = d / "_decompiled"
+        out = root / "_decompiled"
         # 把结果目录挂到文件树，用户可以直接点开看
         try:
             self.trad_page.file_tree.set_root(out)
         except Exception:
             pass
+        if ok_cnt == 0 and fail_cnt == 0:
+            QMessageBox.warning(
+                self, "没有可反编译的文件",
+                f"{d}\n\n该目录下没有 .pyc / .pyz。\n"
+                "如果这是安装目录，请确认程序是 Python 打包的（PyInstaller / cx_Freeze 等）。")
+            return
         QMessageBox.information(
             self, "反编译完成",
             f"成功 {ok_cnt} 个，失败 {fail_cnt} 个。\n\n"

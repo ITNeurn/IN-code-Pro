@@ -545,20 +545,91 @@ def decompile_file(path: Path) -> DecompileResult:
         return DecompileResult(ok=False, note=str(e))
 
 
+def count_targets(path: Path, max_depth: int = 3) -> int:
+    """统计目录下可反编译的目标数（.pyc + .pyz），用于自动定位。"""
+    path = Path(path)
+    if not path.is_dir():
+        return 0
+    n = 0
+    base_depth = len(path.parts)
+    for p in path.rglob("*"):
+        if "_decompiled" in p.parts:
+            continue
+        if len(p.parts) - base_depth > max_depth:
+            continue
+        if p.suffix.lower() in (".pyc", ".pyz"):
+            n += 1
+    return n
+
+
+def count_direct(path: Path) -> int:
+    """统计目录**本级**的可反编译目标数（不递归），用于定位真正的代码层。"""
+    try:
+        return sum(1 for p in path.iterdir()
+                   if p.is_file() and p.suffix.lower() in (".pyc", ".pyz"))
+    except OSError:
+        return 0
+
+
+def find_compile_root(path: Path, max_depth: int = 3) -> tuple[Path, int]:
+    """自动定位真正该反编译的目录。
+
+    用户经常选到安装根目录（里面只有 _internal/ 或 lib/），本函数向下搜索，
+    返回**本级**含 .pyc/.pyz 最多的那一层。返回 (目录, 目标数)。
+    """
+    path = Path(path)
+    best, best_n = path, count_direct(path)
+    queue = [(path, 0)]
+    while queue:
+        cur, depth = queue.pop(0)
+        if depth >= max_depth:
+            continue
+        try:
+            children = [c for c in cur.iterdir() if c.is_dir()]
+        except OSError:
+            continue
+        for child in children:
+            if child.name.startswith(".") or child.name == "_decompiled":
+                continue
+            n = count_direct(child)
+            if n > best_n:
+                best, best_n = child, n
+            queue.append((child, depth + 1))
+    return best, (best_n or count_targets(path, max_depth))
+
+
+def list_extract_dirs() -> list[Path]:
+    """列出本软件解包过的程序目录（~/.incode_pro/extracted/*）。"""
+    root = Path.home() / ".incode_pro" / "extracted"
+    if not root.is_dir():
+        return []
+    out = []
+    for d in sorted(root.iterdir(), key=lambda p: p.stat().st_mtime if p.exists() else 0,
+                    reverse=True):
+        if d.is_dir() and count_targets(d) > 0:
+            out.append(d)
+    return out
+
+
 def decompile_dir(src_dir: Path, progress_cb=None) -> tuple[int, int, list[str]]:
     """批量反编译目录：先解包 PYZ，再反编译所有 .pyc。
 
-    结果写到 <src_dir>/_decompiled/ 下，保持与原相对路径一致。
+    会自动定位到真正含 .pyc/.pyz 的子目录（如 _internal/），
+    结果写到 <定位目录>/_decompiled/ 下。
     返回 (成功数, 失败数, 日志行)。
     """
     src_dir = Path(src_dir)
+    logs: list[str] = []
+    root, n = find_compile_root(src_dir)
+    if n and root != src_dir:
+        logs.append(f"[自动定位] {src_dir} → {root}（发现 {n} 个可反编译目标）")
+    src_dir = root
     out_root = src_dir / "_decompiled"
     out_root.mkdir(parents=True, exist_ok=True)
-    logs: list[str] = []
     ok_cnt = fail_cnt = 0
 
-    # 1) 解包所有 PYZ 归档
-    pyz_files = list(src_dir.glob("*.pyz")) + list(src_dir.glob("PYZ-*.pyz"))
+    # 1) 解包所有 PYZ 归档（递归，覆盖 _internal/ 这类子目录）
+    pyz_files = [p for p in src_dir.rglob("*.pyz") if "_decompiled" not in p.parts]
     pyz_dir = out_root / "_pyz"
     for pyz in pyz_files:
         try:
@@ -574,12 +645,20 @@ def decompile_dir(src_dir: Path, progress_cb=None) -> tuple[int, int, list[str]]
     pyc_files = []
     for d in (src_dir, pyz_dir):
         if d.is_dir():
-            pyc_files += [p for p in d.rglob("*.pyc") if out_root not in p.parents]
+            pyc_files += [p for p in d.rglob("*.pyc")
+                          if "_decompiled" not in p.parts]
 
     total = len(pyc_files)
+    if total == 0:
+        logs.append("[反编译] 没有找到任何 .pyc —— 该目录可能不是 Python 打包产物。")
+        return 0, 0, logs
+
     for i, pyc in enumerate(pyc_files, 1):
         res = decompile_pyc(pyc)
-        rel = pyc.relative_to(src_dir) if src_dir in pyc.parents else Path(pyc.name)
+        try:
+            rel = pyc.relative_to(src_dir)
+        except ValueError:
+            rel = Path(pyc.name)
         target = out_root / rel.with_suffix(".py")
         target.parent.mkdir(parents=True, exist_ok=True)
         try:
