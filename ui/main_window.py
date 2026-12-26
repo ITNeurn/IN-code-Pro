@@ -215,6 +215,7 @@ class MainWindow(QMainWindow):
         m.addAction("保存", self._file_save)
         m.addAction("另存为…", lambda: self._file_save(save_as=True))
         m.addSeparator()
+        m.addAction("解包程序（exe / asar）…", self._unpack_pick)
         m.addAction("反编译 .pyc…", self._decompile_file_pick)
         m.addAction("反编译整个目录…", self._decompile_dir_pick)
         m.addAction("打开 pycdc 工具目录", self._open_pycdc_dir)
@@ -359,41 +360,55 @@ class MainWindow(QMainWindow):
         return True
 
     def _open_exe(self, path: str) -> bool:
-        """把 PyInstaller 打包的 exe 解包到工作目录，跳过翻译。"""
-        from core.exe_extractor import extract_exe, find_python_main
+        """解包可执行程序 / Electron 应用到工作目录（支持多种打包格式）。"""
+        from core.exe_extractor import extract_any, find_python_main
         exe_path = Path(path)
         # 解包到 ~/.incode_pro/extracted/<exe 名>/
         out_dir = Path.home() / ".incode_pro" / "extracted" / exe_path.stem
-        try:
-            files = extract_exe(exe_path, out_dir)
-        except ValueError as e:
-            QMessageBox.critical(self, "解包失败", str(e))
-            return False
-        # 终端提示解出了哪些文件
         self.terminal_dock.show()
-        self.terminal.append(f"[exe 解包] {exe_path.name} → {out_dir}")
-        self.terminal.append(f"[exe 解包] 共解出 {len(files)} 个文件")
-        # 找用户入口 .pyc
-        main_pyc = find_python_main(files)
-        if main_pyc:
-            self.terminal.append(f"[exe 解包] 疑似入口：{main_pyc.name}")
-        # 清空代码区（.pyc 是字节码，用户去文件树里看）
+        self.terminal.append(f"[解包] {exe_path.name} → {out_dir}")
+
+        res = extract_any(exe_path, out_dir,
+                          progress_cb=lambda s: self.terminal.append(f"[解包] {s}"))
+        for line in res.logs:
+            self.terminal.append(f"[解包] {line}")
+        for w in res.warnings:
+            self.terminal.append(f"[解包][警告] {w}")
+
+        if not res.ok:
+            msg = f"识别为：{res.packer}\n\n{res.error or '解包失败'}"
+            if res.packer in ("Nuitka", "PyOxidizer", "PE", "未知"):
+                msg += ("\n\n可选做法：\n"
+                        "· 用同目录下的 .pyc / library.zip 做反编译\n"
+                        "· 用 strings 提取字符串常量\n"
+                        "· 用 Ghidra / IDA 逆向机器码")
+            QMessageBox.warning(self, "解包未成功", msg)
+            return False
+
+        # 找用户入口 .pyc（PyInstaller）
+        if res.packer == "PyInstaller":
+            main_pyc = find_python_main(res.files)
+            if main_pyc:
+                self.terminal.append(f"[解包] 疑似入口：{main_pyc.name}")
+
+        # 清空代码区（让用户从文件树点开看）
         self.project = Project(language="python", description="", generated_code="")
         self.ai_page.set_description("")
         self.ai_page.set_code("")
         self.trad_page.set_code("")
-        # 文件树指向解包目录（点击/双击文件由 TraditionalModePage.open_path 处理：
-        # .pyc 自动反编译、二进制给说明、文本原样打开）
         try:
             self.trad_page.file_tree.set_root(out_dir)
         except Exception:
             pass
-        # 强制切到传统模式（用户要看文件树）
         self.stack.setCurrentWidget(self.trad_page)
         self.btn_mode.setText("进入AI模式")
         self._update_title()
         self.terminal.append(
-            "[exe 解包] 提示：右键目录选「反编译此目录」可一次性还原全部 .pyc（含 PYZ 内模块）")
+            f"[解包] 完成：{res.packer}，共 {len(res.files) if res.files else '若干'} 个文件。"
+            " 单击文件树里的文件即可打开/反编译。")
+        if res.packer == "PyInstaller":
+            self.terminal.append(
+                "[解包] 提示：右键目录选「反编译此目录」可一次性还原全部 .pyc（含 PYZ 内模块）")
         return True
 
     # ================================================================ 反编译
@@ -414,6 +429,14 @@ class MainWindow(QMainWindow):
             os.startfile(str(d))
         except Exception:
             pass
+
+    def _unpack_pick(self):
+        """选择 exe / asar 进行解包。"""
+        path, _ = QFileDialog.getOpenFileName(
+            self, "选择要解包的文件", "",
+            "可执行/归档 (*.exe *.asar);;所有文件 (*.*)")
+        if path:
+            self._open_exe(path)
 
     def _decompile_file_pick(self):
         """从对话框选一个 .pyc 反编译。"""

@@ -79,13 +79,31 @@ def pycdc_available() -> bool:
 
 
 # ---------------------------------------------------------------- PYZ 解包
+def _pyc_header() -> bytes:
+    """当前解释器的标准 pyc 头（magic + flags + mtime + size）。"""
+    return (importlib.util.MAGIC_NUMBER + b"\x00" * 4 +
+            struct.pack("<I", 0) + struct.pack("<I", 0))
+
+
+def wrap_marshal_as_pyc(body: bytes) -> bytes | None:
+    """把裸 marshal 代码对象包装成标准 pyc；不是代码对象则返回 None。"""
+    try:
+        obj = marshal.loads(body)
+    except Exception:
+        return None
+    if isinstance(obj, CODE_TYPE):
+        return _pyc_header() + body
+    return None
+
+
 def unpack_pyz(pyz_path: Path, out_dir: Path) -> list[Path]:
-    """解包 PyInstaller 的 PYZ-00.pyz 归档，把每个模块写成一个 .pyc 文件。
+    """解包 PyInstaller 的 PYZ 归档（PYZ-00.pyz / PYZ.pyz），把每个模块写成 .pyc。
 
     PYZ 结构：
         b"PYZ\\0" + pyc_magic(4) + toc_offset(4, 大端)
-        之后是若干 zlib 压缩的 marshal 代码对象
-        TOC 本身也是 zlib 压缩的 marshal 列表 [(name, (typ, pos, length)), ...]
+        之后是各模块数据（每段可能是 zlib 压缩的 marshal）
+        TOC 位于 toc_offset：PyInstaller 5 是 zlib 压缩的 marshal，
+        PyInstaller 6 改为**未压缩**的 marshal，两种都要兼容。
     返回写出的 .pyc 文件列表。
     """
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -93,34 +111,63 @@ def unpack_pyz(pyz_path: Path, out_dir: Path) -> list[Path]:
     if data[:4] != b"PYZ\x00":
         raise ValueError(f"{pyz_path.name} 不是 PyInstaller PYZ 归档")
 
-    header_magic = data[4:8]
     toc_off = struct.unpack("!i", data[8:12])[0]
-    try:
-        toc = marshal.loads(zlib.decompress(data[toc_off:]))
-    except Exception as e:
-        raise ValueError(f"PYZ 目录解析失败：{e}") from e
+    if not (0 < toc_off < len(data)):
+        raise ValueError(f"{pyz_path.name} TOC 偏移越界：{toc_off}")
 
-    runtime_magic = importlib.util.MAGIC_NUMBER
-    written: list[Path] = []
-    for name, entry in toc:
+    tail = data[toc_off:]
+    toc = None
+    # 先按未压缩 marshal（PyInstaller 6）
+    try:
+        toc = marshal.loads(tail)
+    except Exception:
+        pass
+    # 再按 zlib 压缩（PyInstaller 5 及更早）
+    if toc is None:
         try:
-            typ, pos, length = entry
+            toc = marshal.loads(zlib.decompress(tail))
+        except Exception as e:
+            raise ValueError(f"PYZ 目录解析失败：{e}") from e
+    if not isinstance(toc, (list, tuple)):
+        raise ValueError("PYZ 目录格式异常")
+
+    header = _pyc_header()   # PyInstaller 6 的 PYZ 里 magic 可能不一致，统一用当前版本头
+    written: list[Path] = []
+    for item in toc:
+        try:
+            name, entry = item
+            _typ, pos, length = entry
+            name = name.decode() if isinstance(name, bytes) else str(name)
         except Exception:
             continue
         body = data[pos:pos + length]
         try:
             body = zlib.decompress(body)
         except zlib.error:
+            pass    # PyInstaller 6 里部分模块未压缩
+        # 确认是代码对象，不是的话跳过
+        if not _looks_like_code(body):
             continue
-        # 构造标准 pyc：magic + flags(0) + mtime(0) + size(0) + marshal 数据
         target = out_dir / (name.replace("/", "_") + ".pyc")
         try:
-            target.write_bytes(runtime_magic + b"\x00" * 4 +
-                               struct.pack("<I", 0) + struct.pack("<I", 0) + body)
+            target.write_bytes(header + body)
             written.append(target)
         except OSError:
             continue
     return written
+
+
+def _looks_like_code(body: bytes) -> bool:
+    """判断字节流是否是 marshal 的 code object（避免写出垃圾文件）。"""
+    for off in (0, 16):
+        if len(body) <= off:
+            continue
+        try:
+            if isinstance(marshal.loads(body[off:]), CODE_TYPE):
+                return True
+        except Exception:
+            continue
+    return False
 
 
 # ---------------------------------------------------------------- pyc 载入
